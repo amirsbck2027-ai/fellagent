@@ -10,7 +10,7 @@ In GitHub: **Settings > Secrets and variables > Actions > New repository secret*
 
 | Name | What it does | Needed |
 | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | Lets GitHub put the app live. Permissions: Workers Scripts Edit, D1 Edit, Account Settings Read | Yes |
+| `CLOUDFLARE_API_TOKEN` | Lets GitHub put the app live. [This link fills in the form](https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&accountId=%2A&zoneId=all&name=Fella): Workers Scripts Edit, D1 Edit, Account Settings Read | Yes |
 | `OWNER_KEY` | Signs me in. Make one up, 12 characters or more | Yes |
 | `DEEPSEEK_API_KEY` | Explains errors and answers harder questions | For the AI |
 | `VERCEL_TOKEN` | Sees failed versions, and can go back to the one before | Optional |
