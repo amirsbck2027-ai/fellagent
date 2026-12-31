@@ -79,9 +79,10 @@ const LATER = [
   `create table if not exists bills (n integer primary key, client_id text not null, what text not null, amount integer not null, due text not null, remind integer not null default 1, token text not null unique, at integer not null, paid_at integer not null default 0, reminded_at integer not null default 0)`,
   `create table if not exists income (id integer primary key, client_id text not null, amount integer not null, at integer not null, bill integer)`,
   `create table if not exists leads (id text primary key, name text not null, who text not null default '', phone text not null default '', note text not null default '', stage text not null default 'ask', at integer not null, next_at integer not null default 0)`,
+  `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "5";
+const VERSION = "6";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

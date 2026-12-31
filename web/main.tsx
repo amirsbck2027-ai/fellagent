@@ -1,11 +1,12 @@
 import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import { House, Inbox as InboxI, KeyRound, PanelsTopLeft, ScanFace, Users } from "lucide-preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { House, MessageCircle, Inbox as InboxI, KeyRound, PanelsTopLeft, ScanFace, Users } from "lucide-preact";
 import "./look.css";
-import "./new.css";
-import { api, Asker, Btn, forget, go, link, Page, Toasts, toast, useLoad, usePath, Wait } from "./kit";
+import "./fella.css";
+import { api, Asker, Btn, forget, go, link, Page, refresh, Toasts, toast, useLoad, Wait } from "./kit";
+import { family, spotNow, Stage, useNav, useShown } from "./nav";
 import { canPasskey, installed, ios, pushOn, pushState, usePasskey } from "./device";
-import { Face, hour, Sky } from "./sky";
+import { Air, Face, hour, POSE, Sky, type Mood } from "./sky";
 import { Home } from "./home";
 import { Inbox, IssuePage, Log, MessagePage, RequestPage } from "./news";
 import { Alarm } from "./alarm";
@@ -13,7 +14,7 @@ import { Changed, Connect, SiteEdit, SiteNew, SitePage, Sites, VisitsPage } from
 import { Ask, Opener } from "./ask";
 import { Dock, LiveView, mood as feelOf } from "./screen";
 import { LiveBox, useLive, useNow } from "./live";
-import { Fella } from "./fella";
+import { Fella, type Feel } from "./fella";
 import { watchKeyboard } from "./keys";
 import { AddHome, Brief, Find, Gone, LeadNew, LeadPage } from "./extras";
 import { ClientAsk } from "./client";
@@ -51,37 +52,60 @@ function Welcome({ me, done }: { me: { ready: boolean; passkeys: number }; done:
 }
 
 const NAV = [["/", "Home", House], ["/inbox", "Inbox", InboxI], ["/ask", "Fella", null], ["/sites", "Sites", PanelsTopLeft], ["/clients", "Clients", Users]] as const;
-/** Fella stands in the middle of the bar, and shows how things are without being opened. */
-function Tabs({ path, unread }: { path: string; unread: number }) {
-  const { now } = useNow(), home = useLoad("home").d, bad = home?.sites.some((s: any) => s.state === "down"), [poke, set] = useState(0), feel = now.busy ? feelOf(now) : bad ? "worry" : "rest"; useEffect(() => { if (!poke) return; const id = setTimeout(() => set(0), 900); return () => clearTimeout(id); }, [poke]);
-  return <nav class="tabs" aria-label="Main"><span class="rail"><img src="/icon.svg" width="30" height="30" alt="" />Fella</span>{NAV.map(([to, l, I]) => { const on = path === to || (to !== "/" && path.startsWith(to)) || (to === "/sites" && /^\/(site|changed|visits)/.test(path)) || (to === "/clients" && /^\/(client|invoice|lead)/.test(path)) || (to === "/inbox" && /^\/(message|issue|activity|request)/.test(path)) || (to === "/ask" && /^\/(live|did|tasks|files|forms)/.test(path)) || (to === "/" && /^\/(settings|alerts|find)/.test(path)); return <a key={to} class={`${on ? "on" : ""} ${I ? "" : "him"}`} aria-current={on ? "page" : undefined} {...link(to)} onPointerDown={() => { if (!I) set(Date.now()); }}>{I ? <I size={25} strokeWidth={1.8} /> : <span><Fella size={58} feel={poke ? "happy" : feel} /></span>}<b>{l}</b>{to === "/inbox" && unread > 0 && <span class="pip" key={unread} aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>}</a>; })}</nav>;
+/** The bar is one of his eyes: a dark pill, with a white one inside that slides to where you are. He sits in the middle of it. */
+function Tabs({ at, unread }: { at: string; unread: number }) {
+  const { now } = useNow(), home = useLoad("home").d, bad = home?.sites.some((s: any) => s.state === "down"), [poke, set] = useState(0), i = NAV.findIndex((x) => x[0] === at), pill = useRef<HTMLElement>(null), was = useRef(i); useEffect(() => { if (!poke) return; const id = setTimeout(() => set(0), 900); return () => clearTimeout(id); }, [poke]);
+  useEffect(() => { const far = Math.abs(i - was.current); was.current = i; if (far && innerWidth < 900 && !matchMedia("(prefers-reduced-motion: reduce)").matches) pill.current?.animate?.([{ transform: "none" }, { transform: `scale(${1.12 + far * 0.1},.8)`, offset: 0.35 }, { transform: "scale(.92,1.06)", offset: 0.72 }, { transform: "none" }], { duration: 420, easing: "ease-out" }); }, [i]);
+  return <nav class="tabs" aria-label="Main" style={{ "--at": i }}><span class="tpill" aria-hidden="true"><i ref={pill} /></span>{NAV.map(([to, l, I]) => { const on = to === at; return <a key={to} class={`${on ? "on" : ""} ${I ? "" : "him1"}`} aria-current={on ? "page" : undefined} {...link(to)} onPointerDown={() => { navigator.vibrate?.(5); if (!I) set(Date.now()); }}>{I ? <I size={23} strokeWidth={2} /> : <><span><Fella size={62} live={false} feel={poke ? "happy" : now.busy ? feelOf(now) : bad ? "worry" : "rest"} /></span><MessageCircle size={23} strokeWidth={2} /></>}<b>{l}</b>{to === "/inbox" && unread > 0 && <em class="pip" key={unread} aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</em>}</a>; })}</nav>;
+}
+/** There is one Fella behind the main pages. He moves with you: when you change page he hops over with whatever that page needs. */
+function Him({ at, mood }: { at: string; mood: Mood }) {
+  const { now } = useNow(), d = useLoad("home").d, [hop, set] = useState(false), first = useRef(true), box = useRef<HTMLDivElement>(null), old = useRef(at), down = mood === "storm", mail = (d?.unread ?? 0) > 0;
+  const feel: Feel = at === "/" ? (d?.waiting?.length ? "point" : now.busy ? feelOf(now) : POSE[mood]) : at === "/inbox" ? (mail ? "carry" : "sleep") : at === "/sites" ? (down ? "worry" : "read") : at === "/clients" ? "point" : "listen", [shown, setShown] = useState<Feel>("wave");
+  useEffect(() => { if (first.current) { first.current = false; const id = setTimeout(() => setShown(feel), 2600); return () => clearTimeout(id); } if (old.current === at) { setShown(feel); return; } old.current = at; set(true); const a = setTimeout(() => setShown(feel), 130), b = setTimeout(() => set(false), 460); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) box.current?.animate?.([{ transform: "none" }, { transform: "translate3d(0,18%,0) scale(1.12,.8)", offset: 0.22 }, { transform: "translate3d(0,-30%,0) scale(.93,1.1)", offset: 0.52 }, { transform: "translate3d(0,4%,0) scale(1.08,.9)", offset: 0.8 }, { transform: "none" }], { duration: 480, easing: "ease-out" }); return () => { clearTimeout(a); clearTimeout(b); }; }, [at, feel]);
+  return <div class={`him ${hop ? "hop" : ""}`} data-at={at}><div class="hop1" ref={box}><div class="pull"><Fella size={150} feel={shown} live onTap={() => {}} /></div></div></div>;
 }
 /** His browser on a page of its own. */
-function LivePage() { const live = useNow(), d = useLoad("chat").d, [pick, set] = useState(false); useEffect(() => { document.title = "Live · Fella"; }, []); return live.now.tabs.length || !d ? <><LiveView add={() => set(true)} />{pick && d && <Opener d={d} close={() => set(false)} open={async (site, login) => { set(false); try { await api("open", { site, login }); } catch (e) { toast((e as Error).message); } }} />}</> : <Page title="Live"><div class="empty"><Fella size={150} feel="rest" onTap={() => {}} /><h2 class="h2">Nothing open</h2><p class="mu">Pick a site and look around with me.</p><div class="ec"><Btn onClick={() => set(true)}>Open a site</Btn></div></div>{pick && <Opener d={d} close={() => set(false)} open={async (site, login) => { set(false); try { await api("open", { site, login }); } catch (e) { toast((e as Error).message); } }} />}</Page>; }
+function LivePage() {
+  const live = useNow(), d = useLoad("chat").d, [pick, set] = useState(false), open = async (site: string, login?: string) => { set(false); try { await api("open", { site, login }); } catch (e) { toast((e as Error).message); } }; useShown(() => { document.title = "Live · Fella"; });
+  return <>{live.now.tabs.length || !d ? <LiveView add={() => set(true)} /> : <Page title="Live"><div class="empty"><Fella size={150} feel="rest" onTap={() => {}} /><h2 class="h2">Nothing open</h2><p class="mu">Pick a site and look around with me.</p><div class="ec"><Btn onClick={() => set(true)}>Open a site</Btn></div></div></Page>}{pick && d && <Opener d={d} close={() => set(false)} open={open} />}</>;
+}
 
 /** Fella looks after himself too. Only once signed in, so a client's private link is never part of a report. */
 function report(me?: { id: string; key: string } | null) { if (!me || document.getElementById("self")) return; const s = document.createElement("script"); s.id = "self"; s.src = "/fella.js"; Object.assign(s.dataset, { site: me.id, key: me.key, visits: "off" }); document.head.append(s); }
 /** Counts someone who opens the front page. Never the owner, and never a client's private page. */
 let counted = false; const count = () => { if (counted || known() || installed || navigator.webdriver || !/^\/(join)?$/.test(location.pathname)) return; counted = true; api("seen", { from: document.referrer, place: location.pathname }).catch(() => {}); };
 
-function App() {
-  const path = usePath(), [me, set] = useState<any>(null), [off, setOff] = useState(false), [unread, setUnread] = useState(0), [wide, setWide] = useState(innerWidth >= 900);
-  const load = () => api("me").then((m) => { set(m); if (m.in) try { localStorage.setItem("mine", "1"); } catch {} if (m.in) report(m.self); else if (m.ready) count(); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
-  useEffect(() => {
-    if (/^\/(c|scan)(\/|$)/.test(location.pathname)) return; load(); const out = () => { forget(); load(); }, home = (e: Event) => { const n = (e as CustomEvent).detail.unread; setUnread(n); const nav = navigator as any; if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge()).catch(() => {}); }, size = () => setWide(innerWidth >= 900); addEventListener("signed-out", out); addEventListener("home", home); addEventListener("resize", size);
-    if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.go) go(e.data.go); else if (e.data === "resubscribe") pushState().then((s) => { if (s !== "none" && s !== "blocked") pushOn().catch(() => {}); }); else dispatchEvent(new Event("fresh")); }); }
-    const reg = () => { if (!document.hidden) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); }; document.addEventListener("visibilitychange", reg);
-    return () => { removeEventListener("signed-out", out); removeEventListener("home", home); removeEventListener("resize", size); document.removeEventListener("visibilitychange", reg); };
-  }, []);
-  const ask = path.startsWith("/c/"), live = useLive(!!me?.in, () => dispatchEvent(new Event("fresh")));
-  if (path.split("/")[1] === "scan") return <><ScanPage code={path.split("/")[2] ?? ""} /><Toasts /></>;
-  if (ask) return <><ClientAsk token={path.split("/")[2] ?? ""} /><Toasts /></>; if (off) return <Gone retry={load} />;
-  if (!me) return null; if (!me.in) return <Welcome me={me} done={() => { set({ ...me, in: true }); load(); }} />;
-  const [a, id, sub] = path.split("/").filter(Boolean), page =
-    !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? null : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "waitlist" ? <Waitlist /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : id === "browser" ? <FarSetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
+/** Which page an address opens. */
+const page = (path: string) => {
+  const [a, id, sub] = path.split("/").filter(Boolean);
+  return !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? null : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "waitlist" ? <Waitlist /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : id === "browser" ? <FarSetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
     : a === "site" ? (id === "new" ? <SiteNew /> : sub === "connect" ? <Connect id={id} /> : sub === "logins" ? <Logins id={id} /> : sub === "edit" ? <SiteEdit id={id} /> : <SitePage id={id} />) : a === "client" ? (id === "new" || sub === "edit" ? <ClientEdit id={id === "new" ? "" : id} /> : <ClientPage id={id} />) : <Home />;
-  const full = ["live", "alarm", "talk", "brief"].includes(a ?? ""), bar = wide || !a || ["inbox", "ask", "sites", "clients"].includes(a);
-  return <LiveBox.Provider value={live}><div class={`in-app ${full ? "bare" : ""} ${bar && !full ? "tabbed" : ""}`}><div key={path}>{page}</div>{bar && (!full || wide) && a !== "talk" && a !== "brief" && <Tabs path={path} unread={unread} />}{!full && a !== "ask" && <Dock />}<Toasts /><Asker /><CallHost path={path} /></div></LiveBox.Provider>;
+};
+/** The weather over the whole app. */
+const weather = (d: any): Mood => { if (!d) return hour(); if (d.sites.some((s: any) => s.state === "down") || d.issues.some((i: any) => i.kind === "urgent")) return "storm"; return d.issues.length || (d.beat && d.now - d.beat > 6 * 60000) ? "cloud" : hour(); };
+function Shell() {
+  const n = useNav(), d = useLoad("home", 30000).d, unread = d?.unread ?? 0, live = useLive(true, () => dispatchEvent(new Event("fresh"))), mood = weather(d), top = n.stack.at(-1)?.u ?? n.root, full = /^\/(live|alarm|talk|brief)/.test(top), at = n.stack.length ? family(top) : n.root;
+  useEffect(() => { const nav = navigator as any; if (nav.setAppBadge) (unread ? nav.setAppBadge(unread) : nav.clearAppBadge()).catch(() => {}); }, [unread]);
+  const sky = <><Air mood={mood} /><Him at={n.root} mood={mood} /></>, bar = <Tabs at={at} unread={unread} />, [wide, setWide] = useState(innerWidth >= 900); useEffect(() => { const f = () => setWide(innerWidth >= 900); addEventListener("resize", f); return () => removeEventListener("resize", f); }, []);
+  return <LiveBox.Provider value={live}><div class={`app m-${mood} ${full ? "full" : ""} ${n.stack.length ? "deep" : ""}`}>{wide && <Air mood={mood} />}{wide && <aside class="side0"><span class="brand0"><Face mark={30} />Fella</span><Him at={at} mood={mood} />{bar}</aside>}
+    <Stage page={page} roots={wide ? null : <>{sky}{bar}</>} over={<>{!full && top.split("?")[0] !== "/ask" && <Dock />}<CallHost path={top.split("?")[0]} /></>} /><Toasts /><Asker /></div></LiveBox.Provider>;
 }
+function App() {
+  // The last known answer is used straight away, so the app opens as fast as it can draw. If the sign-in has run out, the server says so a moment later.
+  const [me, set] = useState<any>(() => { try { return localStorage.getItem("in") && localStorage.getItem("home") ? { in: true, ready: true, passkeys: 1 } : null; } catch { return null; } }), [off, setOff] = useState(false);
+  const load = () => api("me").then((m) => { set(m); try { if (m.in) { localStorage.setItem("mine", "1"); localStorage.setItem("in", "1"); } else localStorage.removeItem("in"); } catch {} if (m.in) report(m.self); else if (m.ready) count(); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
+  useEffect(() => {
+    if (/^\/(c|scan)(\/|$)/.test(location.pathname)) return; void load(); const out = () => { forget(); void load(); }; addEventListener("signed-out", out);
+    if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.go) go(e.data.go); else if (e.data === "resubscribe") pushState().then((s) => { if (s !== "none" && s !== "blocked") pushOn().catch(() => {}); }); else dispatchEvent(new Event("fresh")); }); }
+    const reg = () => { if (!document.hidden) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); }; document.addEventListener("visibilitychange", reg); return () => { removeEventListener("signed-out", out); document.removeEventListener("visibilitychange", reg); };
+  }, []);
+  const [a, id] = spotNow().split("/").filter(Boolean);
+  if (a === "scan") return <Solo><ScanPage code={id ?? ""} /></Solo>; if (a === "c") return <Solo><ClientAsk token={id ?? ""} /></Solo>; if (off) return <Gone retry={load} />;
+  if (!me) return <div class="app"><Air mood={hour()} /></div>; if (!me.in) return <><Welcome me={me} done={() => { set({ ...me, in: true }); void load(); void refresh("home"); }} /><Toasts /></>;
+  return <Shell />;
+}
+/** Pages for people who aren't signed in. */
+const Solo = ({ children }: { children: any }) => { useNav(); return <div class="app solo"><Air mood="day" />{children}<Toasts /></div>; };
 watchKeyboard();
 render(<App />, document.getElementById("app")!);

@@ -22,7 +22,7 @@ test("the good voice first, then the phone's own, and a call never ends because 
 });
 test("a call answers in short spoken words, keeps the words in the chat, and opens with what it is about", async () => {
   const s = await w.add({ name: "Shop", url: site.url }); plan = [say("The menu is fine. Want me to check the till?")]; const r = await w.api("voice/talk", { text: "Is the menu okay on phones?" }); expect(r.say).toContain("menu is fine"); expect(asked[0].messages.at(-1).content).toContain("phone call"); expect((await w.api("chat")).chat.map((c: any) => c.role)).toEqual(["me", "fella"]);
-  expect((await w.api("voice/talk", { text: "Is everything okay?" })).say).toBe("Nothing is broken right now."); expect(asked).toHaveLength(1); // plain facts don't use the AI
+  plan = [say("Yes, all fine.")]; expect((await w.api("voice/talk", { text: "Is everything okay?" })).say).toBe("Yes, all fine."); expect(JSON.stringify(asked.at(-1).messages.at(-1))).toContain("No open problems");
   w.db.prepare("insert into issues (site_id, kind, print, title, first_at, last_at) values (?, 'down', 'x', 'It answers with error 500', ?, ?)").run(s.id, Date.now() - 720000, Date.now()); const h = await w.api("voice?about=1"); expect(h.say).toContain("it's about Shop. It answers with error 500. It started 12 minutes ago"); expect((await w.api("voice")).say).toContain("1 thing needs a look");
 });
 real("works on a site during a call, and a spoken yes changes nothing", { timeout: 40000 }, async () => {

@@ -138,8 +138,8 @@ export class Web {
   /** The whole page as one long picture, up to seven screens. */
   private async tall(t: Tab): Promise<string> { const c = this.cdp!; await this.js(t, "sweep"); await wait(700); const { h } = await this.read(t); return (await c.send("Page.captureScreenshot", { format: "jpeg", quality: 70, captureBeyondViewport: true, clip: { x: 0, y: 0, width: 390, height: Math.min(Math.max(h, 740), 5200), scale: 0.75 } }, t.ses, 12000)).data; }
   /** Looks at one public page by itself, without a tab the owner sees, and closes it again. Never signed in, never changes anything. */
-  async peek(site: Site, path: string, all: boolean): Promise<{ pic: string; wide: string; full: string; words: any; code: number }> {
-    const t = await this.open(site, null, path, false, true); try { await wait(500); const code = (await this.read(t)).code, words = await this.js(t, "marks"), pic = await this.photo(t, 74); if (!all) return { pic, wide: "", full: "", words, code }; const full = await this.tall(t); await this.js(t, "top"); t.wide = true; await this.size(t); await wait(700); return { pic, wide: await this.photo(t, 74), full, words, code }; } finally { await this.close(t.id); }
+  async peek(site: Site, path: string, all: boolean): Promise<{ pic: string; small: string; wide: string; full: string; words: any; code: number }> {
+    const t = await this.open(site, null, path, false, true); try { await wait(500); const code = (await this.read(t)).code, words = await this.js(t, "marks"), pic = await this.photo(t, 74); if (!all) return { pic, small: "", wide: "", full: "", words, code }; const full = await this.tall(t); await this.js(t, "top"); const small = (await this.cdp!.send("Page.captureScreenshot", { format: "jpeg", quality: 72, clip: { x: 0, y: 0, width: 390, height: 520, scale: 0.42 } }, t.ses, 6000)).data as string; t.wide = true; await this.size(t); await wait(700); return { pic, small, wide: await this.photo(t, 74), full, words, code }; } finally { await this.close(t.id); }
   }
   /** How much of two pictures differs, from 0 to 1. Worked out inside an empty page. */
   async apart(a: string, b: string, near: boolean): Promise<number> {

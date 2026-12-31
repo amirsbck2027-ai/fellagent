@@ -89,7 +89,7 @@ function Call({ about, at: straight, mini, gone }: { about: number; at: boolean;
 }
 const Round = ({ icon: I, label, onClick, red, green, on, disabled }: { icon: any; label: string; onClick: () => void; red?: boolean; green?: boolean; on?: boolean; disabled?: boolean }) => <button class={`rnd ${red ? "red" : green ? "green" : on ? "on" : ""}`} aria-pressed={red || green ? undefined : !!on} disabled={disabled} onClick={onClick}><span><I size={28} strokeWidth={2} /></span>{label}</button>;
 /** What shows under each sky on an iPhone: the sky's lower colour, as dark as the screen is there. */
-const BEHIND: Record<string, string> = { dawn: "#5b4d47", day: "#434f5a", dusk: "#583f34", night: "#171d2a", storm: "#343b41", cloud: "#494f54" };
+const BEHIND: Record<string, string> = { dawn: "#7e7062", day: "#6b7e92", dusk: "#7c6a5b", night: "#303a5a", storm: "#57636e", cloud: "#6c7883" };
 export const callHim = () => { (document.activeElement as HTMLElement | null)?.blur?.(); warm(); go("/talk"); };
 
 /** He rings here first when the app is already open. */
