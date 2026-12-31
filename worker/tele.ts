@@ -86,7 +86,9 @@ export async function rangMe(a: Account, to: string, since: { pts: number; id: n
   }, 25000); return { ...v, account: { ...a, to: who } };
 }
 /** For the check after an update: how many calls with the owner show up, as plain counts. */
-export const countCalls = async (a: Account, w: Where): Promise<string> => (await using(a, w, async (c) => { if (!a.to) return "owner not found yet"; const l = await callsWith(c, a.to, (await import("long")).default); return `${l.length} calls with the owner, ${l.filter((m) => !m.out).length} from them, last ended: ${l[0]?.action.reason?._ ?? "nothing"}`; }, 25000)).v;
+export const countCalls = async (a: Account, w: Where): Promise<string> => (await using(a, w, async (c) => { if (!a.to) return "owner not found yet"; const l = await callsWith(c, a.to, (await import("long")).default); return `${l.length} calls with the owner, ${l.filter((m) => !m.out).length} from them, last ended: ${l[0]?.action.reason?._ ?? "nothing"}; may call: ${await mayCall(c, a.to)}`; }, 25000)).v;
+/** Whether the owner's own privacy settings let this account ring them. Asking doesn't ring. */
+async function mayCall(c: BaseTelegramClient, who: { id: number; key: string }): Promise<string> { const Long = (await import("long")).default; try { const f: any = await c.call({ _: "users.getFullUser", id: { _: "inputUser", userId: who.id, accessHash: Long.fromString(who.key) } }), u = f.fullUser, x = f.users?.find((y: any) => y.id === who.id); return `${u.phoneCallsAvailable ? "available" : "not available"}, ${u.phoneCallsPrivate ? "private" : "open"}, ${x?.mutualContact ? "both contacts" : x?.contact ? "contact one way" : "not a contact"}, ${x?.self ? "same account" : "other account"}`; } catch (e) { return String((e as any).text ?? e).slice(0, 80); } }
 /** Signs this account out everywhere Fella used it. */
 export const leave = (a: Account, w: Where) => using(a, w, (c) => c.call({ _: "auth.logOut" }), 15000).catch(() => {});
 /** Checks that Telegram can be reached from here at all. Needs no account. */
