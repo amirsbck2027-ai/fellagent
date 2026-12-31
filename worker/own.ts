@@ -22,7 +22,7 @@ export async function runs(env: Env, s: Site): Promise<any | null> {
 export async function links(env: Env, phone: (b: any) => Promise<any>): Promise<string> {
   const out = [`code key ${env.CODE_TOKEN ? "yes" : "no"}`, `vercel key ${env.VERCEL_TOKEN ? "yes" : "no"}`];
   if (env.CODE_TOKEN) for (const s of await all(env, "select name, repo from sites where repo <> ''")) out.push(`${s.name} code ${(await github(env, `/repos/${s.repo}`).catch(() => ({ status: 0 }))).status}`);
-  try { const r = await phone({ do: "heard" }); return [...out, `telegram calls seen ${r.rang ? "and answered" : "ok"}`, (await phone({ do: "count" })).text, `last trouble: ${await meta(env, "telerest")}`].join("; "); } catch (e) { out.push(`telegram calls: ${(e as Error).message}`); }
+  try { const r = await phone({ do: "heard" }); return [...out, `telegram calls seen ${r.rang ? "and answered" : "ok"}`, (await phone({ do: "count" })).text, `last ring: ${await meta(env, "lastring")}`, `last trouble: ${await meta(env, "telerest")}`].join("; "); } catch (e) { out.push(`telegram calls: ${(e as Error).message}`); }
   try { const r = await phone({ do: "scan", start: true }); out.push(`telegram scan ${r.scan}${r.qr ? " with a code" : ""}${r.why ? ` ${r.why}` : ""}`); } catch (e) { out.push(`telegram scan failed: ${(e as Error).message}`); } finally { await phone({ do: "unscan" }).catch(() => {}); } return out.join("; ");
 }
 /** A fault on his own server, kept like any other site's. Only the kind of address is kept, because the rest can hold a client's private link. */
