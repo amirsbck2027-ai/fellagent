@@ -2,7 +2,8 @@
 export interface Env {
   DB: any; ASSETS: { fetch(r: Request): Promise<Response> };
   LIMIT_IN?: { limit(o: { key: string }): Promise<{ success: boolean }> }; LIMIT_LOGIN?: { limit(o: { key: string }): Promise<{ success: boolean }> };
-  OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string;
+  OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string; /** Where drafts are shown. Empty until the owner has said yes to that address. */ SITES_URL?: string;
+  /** Making websites. The first two start one scheduled task in Claude Code and can do nothing else. */ CLAUDE_TASK_URL?: string; CLAUDE_TASK_TOKEN?: string; /** Reaches the client sites' repositories only, never this one. */ SITES_TOKEN?: string; CLOUDFLARE_SITES_TOKEN?: string; CLOUDFLARE_SITES_ACCOUNT?: string; VERCEL_SITES_TOKEN?: string; VERCEL_SITES_TEAM?: string; SITES_WORKSHOP?: string;
   /** Fella's own computer: one durable object that keeps files and drives the browser. */
   AGENT?: { idFromName(n: string): any; get(id: any): { fetch(r: Request | string, i?: RequestInit): Promise<Response> } }; BROWSER?: { fetch(r: string, i?: RequestInit): Promise<Response> }; AI?: any; BROWSER_MINUTES?: string;
   /** Tests stand in for Telegram here. */

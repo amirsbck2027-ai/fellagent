@@ -1,6 +1,7 @@
 /** Making a website for someone, from a few links to something the owner can look at. Everything here is behind the "maker" setting. */
 import { askJson, Stop } from "./ai";
 import { agent, all, MIN, one, run, short, tell, token, type Env } from "./db";
+import { change, draftView, goBack, keepIt, looks, peek, pick, restyle, share } from "./drafts";
 import { cleanJpeg, openPage, address, picKind, readHtml, Shut, takeOrders, type Page } from "./links";
 
 export type Make = { id: string; name: string; state: string; facts: string; parts: string; want: string; look: string; allow: string; plan: string; spent: number; cap: number; version: number; live: number; host: string; address: string; repo: string; site_id: string; client_id: string; gone_at: number; at: number; created_at: number };
@@ -111,7 +112,7 @@ const STEPS = ["reading", "facts", "photos", "allow", "parts", "look", "ready", 
 export async function makes(env: Env) { return (await all<Make & { pic: string }>(env, "select m.*, (select pic from versions v where v.make_id = m.id and v.n = m.version) pic, (select id from make_pics p where p.make_id = m.id and p.used = 1 order by p.at limit 1) photo from makes m where gone_at = 0 or gone_at > ? order by created_at desc", Date.now() - 30 * 24 * 60 * MIN)).map(({ facts, plan, allow, want, ...x }: any) => x); }
 export async function view(env: Env, id: string) {
   const m = await make(env, id); if (!m) return null; const [sources, pics] = await Promise.all([all<Source>(env, "select * from sources where make_id = ? order by id", id), all(env, "select * from make_pics where make_id = ? order by used desc, at", id)]);
-  return { make: { ...m, facts: factsOf(m), parts: m.parts ? JSON.parse(m.parts) : [], plan: m.plan ? JSON.parse(m.plan) : null, allow: m.allow ? JSON.parse(m.allow) : null, look: m.look ? JSON.parse(m.look) : null }, sources: sources.map(({ facts, ref, ...s }) => ({ ...s, ref: s.kind === "link" ? ref : "", orders: s.orders ? JSON.parse(s.orders) : [] })), pics };
+  return { ...(await draftView(env, id)), make: { ...m, facts: factsOf(m), parts: m.parts ? JSON.parse(m.parts) : [], plan: m.plan ? JSON.parse(m.plan) : null, allow: m.allow ? JSON.parse(m.allow) : null, look: m.look ? JSON.parse(m.look) : null }, sources: sources.map(({ facts, ref, ...s }) => ({ ...s, ref: s.kind === "link" ? ref : "", orders: s.orders ? JSON.parse(s.orders) : [] })), pics };
 }
 const wake = (env: Env, id: string) => (env.AGENT ? tell(env, "/maker", { do: "read", id }) : Promise.resolve());
 export async function makerPost(env: Env, id: string, sub: string, b: any): Promise<object> {
@@ -132,6 +133,16 @@ export async function makerPost(env: Env, id: string, sub: string, b: any): Prom
     case "allow": { if (b.yes !== true && b.yes !== false) throw new Error("Tick one of them."); const now = Date.now(); if (b.yes) await run(env, "update make_pics set allowed = 1, allowed_by = 'You, for the business', allowed_at = ? where make_id = ? and allowed = 0", now, id); else await run(env, "update make_pics set allowed = 0, allowed_by = '', allowed_at = 0 where make_id = ? and allowed_by = 'You, for the business'", id); await touch(env, id, { allow: JSON.stringify({ yes: b.yes, by: b.yes ? "You, for the business" : "", at: now }) }); return {}; }
     case "parts": { const l = (Array.isArray(b.parts) ? b.parts : []).filter((x: unknown) => PARTS.includes(String(x))); await touch(env, id, { parts: JSON.stringify(l) }); return {}; }
     case "want": if (!short(b.say, 600)) throw new Error("Say what it should do."); await split(env, m, String(b.say)); return {};
+    case "looks": return { looks: await looks(env, m) };
+    case "style": return { n: await restyle(env, m, +b.n, b) };
+    case "pick": await pick(env, m, +b.n); return {};
+    case "change": return change(env, m, b);
+    case "keep": await keepIt(env, m, +b.n); return {};
+    case "undo": await run(env, "update versions set state = 'old' where make_id = ? and n = ? and state = 'try'", id, +b.n); return {};
+    case "back": return { n: await goBack(env, m, +b.n) };
+    case "peek": return { url: await peek(env, id, +b.n || m.version) };
+    case "share": return share(env, m, b);
+    case "heard": await run(env, "update said set state = 'done' where make_id = ? and id = ?", id, +b.said); return {};
     case "cap": await touch(env, id, { cap: Math.min(20e6, Math.max(m.cap, m.spent + Math.round(Math.min(5, Math.max(0.05, Number(b.more) || 0)) * 1e6))) }); return {};
   }
   throw new Error("Nothing here.");

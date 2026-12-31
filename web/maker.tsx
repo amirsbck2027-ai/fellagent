@@ -1,9 +1,10 @@
 /** Making a website for someone: what was pasted, what he found, the photos, and what it should do. */
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ArrowRight, Bell, CalendarCheck, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, CreditCard, Eye, FileText, Image as ImageI, ImageOff, Images, KeyRound, Languages, Link2, Lock, MapPin, MessageCircle, Mic, Pencil, Plus, Send, Shapes, ShieldCheck, ShieldX, ShoppingBag, Smartphone, Tag, TextCursorInput, Type, UserRoundX, Users, Utensils, X } from "lucide-preact";
+import { ArrowRight, CalendarCheck, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, CreditCard, Eye, FileText, Image as ImageI, ImageOff, Images, KeyRound, Languages, Link2, Lock, MapPin, MessageCircle, Mic, Pencil, Plus, Send, Shapes, ShieldCheck, ShieldX, ShoppingBag, Smartphone, Tag, TextCursorInput, Type, UserRoundX, Users, Utensils, X } from "lucide-preact";
 import { api, back, Btn, copy, Field, go, IB, Page, refresh, Sheet, sure, toast, useLoad, Wait, type Ic } from "./kit";
 import { Fella } from "./fella";
+import { Edit, Looks, Said, Show, Versions } from "./draft";
 import { upload } from "./files";
 import { Line, warm, wav } from "./line";
 import { useShown, useSpot } from "./nav";
@@ -20,7 +21,7 @@ export function Line1({ icon: I, pic, title, sub, right, to, onClick, tone = "" 
 export const Note = ({ icon: I, title, children, tone = "" }: { icon: Ic; title: string; children: ComponentChildren; tone?: string }) => <div class={`xnote ${tone}`}><I size={22} strokeWidth={2} /><div><b>{title}</b>{children}</div></div>;
 export const Tick = ({ on, set, children }: { on: boolean; set: () => void; children: ComponentChildren }) => <button type="button" class={`xtick ${on ? "on" : ""}`} role="checkbox" aria-checked={on} onClick={set}><span class="bx">{on && <Check size={18} strokeWidth={3} />}</span><span>{children}</span></button>;
 /** He is the ground, and you start on his forehead. */
-export const Horizon = ({ title, sub, children, low, right }: { title: string; sub?: string; children?: ComponentChildren; low?: boolean; right?: ComponentChildren }) => { useShown(() => { document.title = `${title} · Fella`; }); return <main class="xhor"><header class="hd"><IB icon={ChevronLeft} label="Back" onClick={back} /><b />{right ?? <span class="gap44" />}</header><div class="xball" aria-hidden="true" style={{ transform: low ? "translate3d(0,90px,0)" : undefined }}><i class="l" /><i class="r" /></div><div class="t0"><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children}</main>; };
+export const Horizon = ({ title, sub, children, low, right, plain }: { title: string; sub?: string; children?: ComponentChildren; low?: boolean; right?: ComponentChildren; /** Only the sky, when something else fills the screen. */ plain?: boolean }) => { useShown(() => { document.title = `${title} · Fella`; }); return <main class="xhor"><header class="hd"><IB icon={ChevronLeft} label="Back" onClick={back} /><b />{right ?? <span class="gap44" />}</header>{!plain && <div class="xball" aria-hidden="true" style={{ transform: low ? "translate3d(0,90px,0)" : undefined }}><i class="l" /><i class="r" /></div>}<div class={`t0 ${plain ? "sm1" : ""}`}><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children}</main>; };
 
 /** Speaking into a box. The words arrive after each pause. */
 export function useEar(add: (t: string) => void) {
@@ -145,10 +146,10 @@ const SendB = ({ on }: { on: () => Promise<void> }) => { const [w, set] = useSta
 /* Which screen a website is on */
 /** Opens the step it is on in place of the bare address, so going back never lands on the same page twice. */
 const Onward = ({ to }: { to: string }) => { useEffect(() => go(to, true), [to]); return <Page title="Website"><Wait /></Page>; };
-const HOME: Record<string, string> = { reading: "read", facts: "facts", photos: "photos", allow: "allow", parts: "parts" };
+const HOME: Record<string, string> = { reading: "read", facts: "facts", photos: "photos", allow: "allow", parts: "parts", look: "looks", draft: "show" };
 export function MakePage({ id, step }: { id: string; step: string }) {
   const { d, err, load } = useLoad(`make/${id}`, 5000); if (!d) return err && /off/.test(err) ? <Off /> : <Page title="Website"><Wait err={err} /></Page>; const at = step || HOME[d.make.state] || "looks", p = { v: d, load }; if (!step) return <Onward to={`/make/${id}/${at}`} />;
-  return at === "read" ? <Reading {...p} /> : at === "facts" ? <FactsPage {...p} /> : at === "photos" ? <Photos {...p} /> : at === "allow" ? <Allow {...p} /> : at === "parts" ? <Parts {...p} /> : <Page title={d.make.name || "Website"} lead="I have what I need" feel="happy"><Note icon={Bell} title="Looks and previews come next">Everything you told me is saved.</Note></Page>;
+  return at === "read" ? <Reading {...p} /> : at === "facts" ? <FactsPage {...p} /> : at === "photos" ? <Photos {...p} /> : at === "allow" ? <Allow {...p} /> : at === "parts" ? <Parts {...p} /> : at === "show" ? <Show {...p} /> : at === "edit" ? <Edit {...p} /> : at === "versions" ? <Versions {...p} /> : at === "said" ? <Said {...p} /> : <Looks {...p} />;
 }
 export function MakeBanner({ first }: { first?: boolean }) { return <a class="xmk" href="/make" onClick={(e) => { e.preventDefault(); go("/make"); }}><b>Make a website</b><p>{first ? "Start with someone you know. A cousin's shop, your barber." : "Paste their links. I'll do the first draft."}</p><Fella size={118} feel="point" /></a>; }
 const SAY1: Record<string, string> = { reading: "Reading", facts: "Check the facts", photos: "Pick photos", allow: "Ask them", parts: "Choose what it does", look: "Pick a look", ready: "Ready to build", build: "Building", draft: "Only you can see it", live: "Live" };

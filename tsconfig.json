@@ -19,7 +19,7 @@
     "allowSyntheticDefaultImports": true
   },
   "include": [
-    "worker",
+    "worker", "sites",
     "web"
   ],
   "exclude": [

@@ -1,0 +1,18 @@
+The typefaces in this folder are free to use under the SIL Open Font License 1.1 (https://openfontlicense.org).
+
+chunky.woff2: Bowlby One
+Copyright (c) 2011 by vernon adams (vern@newtypography.co.uk),
+with Reserved Font Names "Bowlby" "Bowlby One" and "Bowlby One SC"
+
+serif.woff2: Gloock
+Copyright 2022 The Gloock Project Authors (https://github.com/duartp/gloock)
+
+
+tall.woff2: Big Shoulders Display
+Copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders)
+
+
+text.woff2: Figtree
+Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+
+
