@@ -3,13 +3,14 @@ import { askJson, Stop } from "./ai";
 import { agent, all, MIN, one, run, short, tell, token, type Env } from "./db";
 import { buildsOf, home, keepCode, links, planText, settle, setWorkshop, start } from "./build";
 import { change, draftView, goBack, keepIt, looks, peek, pick, restyle, share } from "./drafts";
+import { copy, remove, restore, setDoor, setList, swap } from "./care";
 import { again, approve, bringBack, goLive, setHost, takeDown } from "./live";
 import { cleanJpeg, openPage, address, picKind, readHtml, Shut, takeOrders, type Page } from "./links";
 
 export type Make = { id: string; name: string; state: string; facts: string; parts: string; want: string; look: string; allow: string; plan: string; spent: number; cap: number; version: number; live: number; host: string; address: string; repo: string; site_id: string; client_id: string; gone_at: number; at: number; created_at: number; /** How its live version is doing. */ up: string };
 export type Source = { id: number; make_id: string; kind: "link" | "photo" | "file" | "words"; ref: string; title: string; sub: string; state: "wait" | "reading" | "ok" | "no" | "wall" | "locked"; why: string; orders: string; facts: string; at: number };
 export type Fact = { v: string; from: number; ok?: boolean; /** What another place says. */ other?: { v: string; from: number }[] };
-export type Item = { name: string; price: string; note: string; from: number };
+export type Item = { name: string; price: string; note: string; from: number; out?: boolean };
 export type Facts = { f: Record<string, Fact>; items: Item[]; words: { v: string; from: number }[]; colours: string[]; missing: string[]; itemsOk?: boolean };
 export const FIELDS = ["name", "does", "famous_for", "where", "hours", "how_people_buy"] as const;
 const NONE: Facts = { f: {}, items: [], words: [], colours: [], missing: [] };
@@ -119,7 +120,7 @@ export async function view(env: Env, id: string) {
 const wake = (env: Env, id: string) => (env.AGENT ? tell(env, "/maker", { do: "read", id }) : Promise.resolve());
 export async function makerPost(env: Env, id: string, sub: string, b: any): Promise<object> {
   if (!id && "workshop" in b) return setWorkshop(env, b.workshop); if (!id) { if (!String(b.text ?? "").trim() && !b.files?.length) throw new Error("Paste a link, or tell me about them."); const n = token(9).toLowerCase().replace(/[^a-z0-9]/g, "x"), now = Date.now(); await run(env, "insert into makes (id, at, created_at) values (?, ?, ?)", n, now, now); if (!(await add(env, n, b))) { await run(env, "delete from makes where id = ?", n); throw new Error("I couldn't find a link or any words in that."); } await wake(env, n); return { id: n }; }
-  const m = await make(env, id); if (!m) throw new Error("That website is gone."); const f = factsOf(m);
+  const m = await make(env, id); if (!m) throw new Error("That website is gone."); if (m.gone_at && !["restore", "copy"].includes(sub)) throw new Error("It's deleted. Bring it back first."); const f = factsOf(m);
   switch (sub) {
     case "add": if (!(await add(env, id, b))) throw new Error("I have that already."); await wake(env, id); return {};
     case "again": await run(env, "update sources set state = 'wait' where make_id = ? and id = ? and state in ('no', 'wall')", id, +b.source); await wake(env, id); return {};
@@ -128,7 +129,7 @@ export async function makerPost(env: Env, id: string, sub: string, b: any): Prom
     case "go": { if (!STEPS.includes(b.to) || STEPS.indexOf(b.to) > 6) throw new Error("Not yet."); await touch(env, id, { state: b.to }); return {}; }
     case "name": { const v = short(b.v, 80); if (!v) throw new Error("Give them a name."); f.f.name = { v, from: 0, ok: true }; await save(env, m, f); return {}; }
     case "fact": { const k = String(b.k); if (!(FIELDS as readonly string[]).includes(k)) throw new Error("I don't know that one."); const v = short(b.v, 160), all2 = [f.f[k], ...(f.f[k]?.other ?? [])].filter(Boolean) as Fact[], from = all2.find((x) => x.v === v)?.from ?? 0; f.f[k] = { v, from, ok: true }; await save(env, m, f); return {}; }
-    case "items": { f.items = (Array.isArray(b.items) ? b.items : []).slice(0, 60).map((x: any) => ({ name: short(x.name, 60), price: short(x.price, 24), note: short(x.note, 90), from: Number(x.from) || 0 })).filter((x: Item) => x.name); f.itemsOk = true; await save(env, m, f); return {}; }
+    case "items": { f.items = (Array.isArray(b.items) ? b.items : []).slice(0, 60).map((x: any) => ({ name: short(x.name, 60), price: short(x.price, 24), note: short(x.note, 90), ...(x.out === true ? { out: true } : {}), from: Number(x.from) || 0 })).filter((x: Item) => x.name); f.itemsOk = true; await save(env, m, f); return {}; }
     case "clean": await cleaned(env, m, String(b.id), b); return {};
     case "use": { const p = await one(env, "select * from make_pics where id = ? and make_id = ? and state = 'clean'", String(b.id), id); if (!p) throw new Error("That photo is gone."); if (b.on && p.person > 0 && !b.asked) throw new Error("Someone is in that photo. Ask them first."); await run(env, "update make_pics set used = ? where id = ?", b.on ? 1 : 0, p.id); return {}; }
     // Only the owner's own tap sets this, and the time and who said it are kept with every photo.
@@ -154,6 +155,12 @@ export async function makerPost(env: Env, id: string, sub: string, b: any): Prom
     case "recheck": return again(env, m);
     case "down": return takeDown(env, m, b);
     case "up": return bringBack(env, m, b);
+    case "list": return setList(env, m, b);
+    case "swap": return swap(env, m, b);
+    case "door": return setDoor(env, m, b);
+    case "copy": return copy(env, m);
+    case "remove": return remove(env, m, b);
+    case "restore": return restore(env, m);
     case "heard": await run(env, "update said set state = 'done' where make_id = ? and id = ?", id, +b.said); return {};
     case "cap": await touch(env, id, { cap: Math.min(20e6, Math.max(m.cap, m.spent + Math.round(Math.min(5, Math.max(0.05, Number(b.more) || 0)) * 1e6))) }); return {};
   }

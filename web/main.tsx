@@ -27,6 +27,7 @@ import { Forms, TaskNew, Tasks } from "./tasks";
 import { ClientEdit, ClientPage, Clients, Invoice, Waitlist } from "./clients";
 import { CallHost } from "./call";
 import { FarSetup } from "./far";
+import { DoorPage } from "./care";
 import { MakePage, MakeStart } from "./maker";
 import { AlertsPage, CallSetup, PaySetup, ScanPage, SettingsPage } from "./settings";
 
@@ -99,12 +100,12 @@ function App() {
   const [me, set] = useState<any>(() => { try { return localStorage.getItem("in") && localStorage.getItem("home") ? { in: true, ready: true, passkeys: 1 } : null; } catch { return null; } }), [off, setOff] = useState(false);
   const load = () => api("me").then((m) => { set(m); try { if (m.in) { localStorage.setItem("mine", "1"); localStorage.setItem("in", "1"); } else localStorage.removeItem("in"); } catch {} if (m.in) report(m.self); else if (m.ready) count(); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
   useEffect(() => {
-    if (/^\/(c|scan)(\/|$)/.test(location.pathname)) return; void load(); const out = () => { forget(); void load(); }; addEventListener("signed-out", out);
+    if (/^\/(c|m|scan)(\/|$)/.test(location.pathname)) return; void load(); const out = () => { forget(); void load(); }; addEventListener("signed-out", out);
     if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.go) go(e.data.go); else if (e.data === "resubscribe") pushState().then((s) => { if (s !== "none" && s !== "blocked") pushOn().catch(() => {}); }); else dispatchEvent(new Event("fresh")); }); }
     const reg = () => { if (!document.hidden) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); }; document.addEventListener("visibilitychange", reg); return () => { removeEventListener("signed-out", out); document.removeEventListener("visibilitychange", reg); };
   }, []);
   const [a, id] = spotNow().split("/").filter(Boolean);
-  if (a === "scan") return <Solo><ScanPage code={id ?? ""} /></Solo>; if (a === "c") return <Solo><ClientAsk token={id ?? ""} /></Solo>; if (off) return <Gone retry={load} />;
+  if (a === "scan") return <Solo><ScanPage code={id ?? ""} /></Solo>; if (a === "m") return <Solo><DoorPage token={id ?? ""} /></Solo>; if (a === "c") return <Solo><ClientAsk token={id ?? ""} /></Solo>; if (off) return <Gone retry={load} />;
   if (!me) return <div class="app"><Air mood={hour()} /></div>; if (!me.in) return <><Welcome me={me} done={() => { set({ ...me, in: true }); void load(); void refresh("home"); }} /><Toasts /></>;
   return <Shell />;
 }

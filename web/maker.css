@@ -177,3 +177,5 @@ a.xmk { display: block; text-decoration: none; }
 .do3 span small { display: block; font: 400 14px/19px var(--f); color: var(--mu); margin-top: 1px; }
 .pay.mu { font-weight: 500; font-size: 15px; } .pay.no { color: var(--err); }
 .urlp { position: absolute; left: 24px; right: 24px; top: calc(var(--st) + 100px); margin: 0; font: 400 16px/22px var(--f); overflow-wrap: anywhere; } .xtick b { font-weight: 600; } .xdev .in > .shotp { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.mname { flex: 1; min-width: 0; min-height: 48px; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0; } .mrow + .btn { margin: 14px 0 6px; } .mname b, .mname small { display: block; } .mrow.out b, .mrow.out .pay { opacity: .55; } .cap1.dk { display: block; width: 100%; min-height: 44px; margin: 6px 0 0; border: 0; background: none; color: var(--mu); text-align: center; font: 600 16px/22px var(--f); }
+.foot.solof { background: var(--bg); position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; } .cask:has(+ .solof) .sheet0 { padding-bottom: calc(var(--sb) + 110px); }

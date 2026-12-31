@@ -1,5 +1,5 @@
 /** Draws a whole website from checked facts, clean photos and one of three ideas. Plain HTML, CSS and a little JavaScript, with nothing from anywhere else. */
-export type Item = { name: string; price: string; note: string };
+export type Item = { name: string; price: string; note: string; /** Sold out for now. */ out?: boolean };
 export type Look = { kind: "object" | "photo" | "words"; title: string; why: string; head: string; line: string; tint: string; /** 0 to 100. */ move: number; words: number };
 /** Everything the owner or the business may change later without a new design. */
 export type Content = { name: string; does: string; head: string; line: string; where: string; hours: string; buy: string; famous: string; items: Item[]; words: string[]; photos: { id: string; w: number; h: number; tint: string }[]; parts: string[] };
@@ -29,7 +29,7 @@ export const img = (c: Content, i: number, sizes: string, cls = "", first = fals
 const orders = (c: Content) => c.parts.includes("orders") || c.parts.includes("messages");
 export function region(k: string, c: Content, kind: Look["kind"]): string {
   if (k === "name") return esc(c.name); if (k === "line") return esc(c.line); if (k === "hours") return esc(c.hours); if (k === "where") return esc(c.where); if (k === "buy") return esc(c.buy);
-  return c.items.map((x, i) => { const body = `<span class="n">${esc(x.name)}${x.note ? `<small>${esc(x.note)}</small>` : ""}</span>${x.price ? `<b class="p">${esc(x.price)}</b>` : ""}`; return orders(c) ? `<li style="--i:${i % 9}"><button type="button" class="it" data-item="${esc(x.name)}" aria-pressed="false">${body}<span class="q" aria-hidden="true"></span></button></li>` : `<li style="--i:${i % 9}"><div class="it">${body}</div></li>`; }).join("");
+  return c.items.map((x, i) => { const body = `<span class="n">${esc(x.name)}${x.out ? "<small>Sold out</small>" : x.note ? `<small>${esc(x.note)}</small>` : ""}</span>${x.price ? `<b class="p">${esc(x.price)}</b>` : ""}`; return orders(c) && !x.out ? `<li style="--i:${i % 9}"><button type="button" class="it" data-item="${esc(x.name)}" aria-pressed="false">${body}<span class="q" aria-hidden="true"></span></button></li>` : `<li${x.out ? ' class="out"' : ""} style="--i:${i % 9}"><div class="it">${body}</div></li>`; }).join("");
 }
 /** Puts new content into a page. A page without the marks is left as it is, and says so. */
 export function refill(html: string, c: Content, kind: Look["kind"], keys: readonly string[] = REGIONS): { html: string; done: string[] } { const done: string[] = []; for (const k of keys) { const r = new RegExp(`<!--${k}-->[\\s\\S]*?<!--/${k}-->`, "g"); if (!r.test(html)) continue; done.push(k); html = html.replace(r, () => mark(k, region(k, c, kind))); } return { html, done }; }
@@ -97,7 +97,7 @@ h2 { font-size: clamp(34px, 9vw, 84px); line-height: 1; letter-spacing: -.02em; 
 .hero { position: relative; background: var(--c); color: var(--ink); min-height: 100svh; overflow: hidden; display: flex; flex-direction: column; }
 .line { font-size: 19px; line-height: 1.35; max-width: 24em; }
 .it { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; background: none; border: 0; color: inherit; padding: 16px 0; min-height: 60px; }
-button.it { cursor: pointer; } .it .n { flex: 1; min-width: 0; } .it small { display: block; font: 400 15px/1.4 "Text", sans-serif; letter-spacing: 0; } .it .p { font-variant-numeric: tabular-nums; }
+button.it { cursor: pointer; } .out .p { text-decoration: line-through; } .it .n { flex: 1; min-width: 0; } .it small { display: block; font: 400 15px/1.4 "Text", sans-serif; letter-spacing: 0; } .it .p { font-variant-numeric: tabular-nums; }
 .q { display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 17px; background: var(--a); color: var(--ai); font: 700 16px/1 "Text", sans-serif; transform: scale(0); transition: transform .24s var(--spring); } .q:empty { display: none; } .on .q { transform: none; }
 .find .big { font-size: clamp(26px, 6.4vw, 54px); line-height: 1.12; max-width: 16em; } .go2 { display: inline-flex; min-height: 48px; align-items: center; color: inherit; font-weight: 700; text-underline-offset: 5px; } .hrs { font-size: 21px; line-height: 1.4; margin-top: 18px; max-width: 22em; }
 form { display: grid; gap: 16px; max-width: 560px; } label { display: grid; gap: 6px; font-weight: 600; } input, textarea { width: 100%; min-height: 54px; padding: 13px 16px; border: 2px solid currentColor; background: transparent; border-radius: 0; font-weight: 400; resize: vertical; } .bag { font-weight: 700; font-size: 20px; line-height: 1.35; } .after:empty { display: none; } .buy { margin-top: 24px; max-width: 34em; }

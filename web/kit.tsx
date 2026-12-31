@@ -34,6 +34,8 @@ const ahead = (to: string) => { const m = /^\/(site|client)\/([^/?]+)(?:$|\?|\/e
 
 /* Moving around */
 export { back, go };
+/** Phone photos are far too big to send as they are. Drawing one again also leaves its hidden details, like where it was taken, behind. */
+export async function shrink(f: File, most = 1600, q = 0.84): Promise<string> { const u = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = no; r.readAsDataURL(f); }), i = new Image(); i.src = u; await i.decode(); const k = Math.min(1, most / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement("canvas"); c.width = Math.round(i.naturalWidth * k); c.height = Math.round(i.naturalHeight * k); c.getContext("2d")!.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL("image/jpeg", q); }
 export const link = (to: string) => ({ href: to, onPointerDown: () => ahead(to), onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(to); } });
 
 /* Small messages */

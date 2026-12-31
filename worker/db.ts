@@ -78,6 +78,8 @@ const LATER = [
   `alter table builds add column say text not null default ''`, `alter table builds add column given text not null default ''`, `alter table builds add column n integer not null default 0`, `alter table makes add column going text not null default ''`,
   // Version 9: a website that went live, and a site that was taken down on purpose, so nobody is woken for it.
   `alter table makes add column up text not null default ''`, `alter table sites add column off integer not null default 0`,
+  // Version 10: a business's own link to its menu.
+  `create table if not exists doors (make_id text primary key, token text not null unique, at integer not null, used_at integer not null default 0)`,
   // Version 5: people who want to try the app.
   `create table if not exists waitlist (id integer primary key, name text not null, email text not null unique, site text not null default '', at integer not null, told_at integer not null default 0)`,
   // Version 4: the longer browser.
@@ -99,7 +101,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "9";
+const VERSION = "10";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
