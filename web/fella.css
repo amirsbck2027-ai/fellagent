@@ -21,7 +21,9 @@ button { border: 0; padding: 0; background: none; text-align: inherit; cursor: p
 .title { font: 600 32px/36px var(--f); letter-spacing: -1px; text-wrap: balance; }
 
 /* The app is exactly as tall as what can be seen, also while the keyboard is up. */
-.app { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; overflow: hidden; background: var(--air); } @media (display-mode: standalone) { .app { height: 100vh; } }
+.app { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; overflow: hidden; background: var(--air); } 
+/* Opened from the Home Screen, an iPhone counts the page as shorter than the screen by the height of the clock bar, and cuts off anything past that if the page itself can't grow. So the page is as tall as the screen and cuts nothing: only the app inside it does. */
+@media (display-mode: standalone) { html, body { height: 100vh; overflow: visible; } html { background: var(--bg); } body { position: static; } .app, .hello { height: 100vh; } }
 /* An iPhone keyboard has round corners, and what is behind them shows. */ html.keys:has(.stage0) { background: var(--bg); }
 html.keys .app { height: var(--vh); transform: translate3d(0, var(--vt), 0); }
 .stage0, .lay, .pane0 { position: absolute; inset: 0; } .lay { overflow: hidden; contain: strict; } .push0 { background: var(--air); box-shadow: -10px 0 40px rgb(10 30 60 / .16); } .push0.rise { background: var(--bg); } .pane0, .push0 { display: flex; flex-direction: column; } .pane0 { z-index: 2; } .under, .under * { animation-play-state: paused !important; }
