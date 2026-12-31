@@ -98,6 +98,10 @@ A free UptimeRobot monitor is the faster second one. Its address is under **How 
 - **Telegram** (`worker/bot.ts`): a bot of the owner's own. Its key is locked with `OWNER_KEY`. It hears one person, paired with a six-digit code, and never answers anyone else. It can answer from records, take links, photos and voice, keep a lead, and start or stop a job. Anything that goes live, sends, pays, deletes or shows a login opens the app instead. Customers' names and words, and sites with personal details, are never mentioned there.
 - **The drop box** (`worker/drops.ts`): `POST /api/drop` with the header `x-fella-key`. An iPhone Shortcut uses it. The key can only put something in, 30 an hour, and only its hash is kept. Nothing happens with a drop until the owner says what it's for.
 
+## Fixing what breaks
+
+`worker/heal.ts`. A new error that was met twice, on a site whose code Fella can change, is looked into without being asked: at most three a day, one at a time. He finds the cause, makes the smallest change on a branch called `fella/fix-…` (three files, 60 lines, no packages, no new addresses), and opens the live page and Vercel's copy three times each, the same way. Only then does he ask. A yes moves the live branch to exactly the commit that was shown; if the code has moved since, he tries again first. For a week he watches whether the error comes back. After two failed tries he offers one build with Claude Code, through `handOver` in `worker/build.ts`, and tries what comes back the same way. Sites with personal details are never touched.
+
 ## Working on it
 
 ```sh

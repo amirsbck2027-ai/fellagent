@@ -4,6 +4,7 @@ import { askGitHub, wasGone } from "./lookout";
 import { makerMinute } from "./maker";
 import { jobTick, oldJobs } from "./jobs";
 import { oldBot } from "./bot";
+import { pickFix, watchFixes } from "./heal";
 import { oldDrops } from "./drops";
 import { oldLedger } from "./locked/purse";
 import { own, runs } from "./own";
@@ -57,6 +58,11 @@ export async function check(env: Env, site: Site, tz: string, now = Date.now(), 
 }
 
 const vercel = (env: Env, path: string, site: Site, init?: RequestInit) => fetch(`https://api.vercel.com${path}${site.vercel_team ? `${path.includes("?") ? "&" : "?"}teamId=${encodeURIComponent(site.vercel_team)}` : ""}`, { ...init, headers: { authorization: `Bearer ${env.VERCEL_TOKEN}`, "content-type": "application/json" }, signal: AbortSignal.timeout(10000) });
+/** The copy of a site that Vercel builds for one commit, and the project's own key for opening it when copies are locked. The key is used and never kept. */
+export async function preview(env: Env, site: Site, sha: string): Promise<{ state: "none" | "building" | "ready" | "error"; url: string; key: string }> {
+  const none = { state: "none" as const, url: "", key: "" }, r = await vercel(env, `/v6/deployments?projectId=${encodeURIComponent(site.vercel_project)}&limit=20`, site).catch(() => null); if (!r?.ok) return none; const d = (((await r.json()) as any).deployments ?? []).find((x: any) => x.meta?.githubCommitSha === sha); if (!d) return { ...none, state: "building" }; const st = String(d.readyState ?? d.state); if (/ERROR|CANCELED/.test(st)) return { ...none, state: "error" }; if (st !== "READY") return { ...none, state: "building" }; if (!/^[a-z0-9-]+\.vercel\.app$/i.test(d.url ?? "")) return none;
+  const p: any = await vercel(env, `/v9/projects/${encodeURIComponent(site.vercel_project)}`, site).then((x) => (x.ok ? x.json() : {})).catch(() => ({})), key = Object.entries(p.protectionBypass ?? {}).find(([, v]: any) => v?.scope === "automation-bypass")?.[0] ?? ""; return { state: "ready", url: `https://${d.url}`, key: /^[\w-]{8,64}$/.test(key) ? key : "" };
+}
 export async function deploys(env: Env, site: Site, limit = 10): Promise<any[]> { const r = await vercel(env, `/v6/deployments?projectId=${encodeURIComponent(site.vercel_project)}&target=production&limit=${limit}`, site); if (!r.ok) throw new Error(`Vercel answered ${r.status}`); return ((await r.json()) as any).deployments ?? []; }
 async function watchDeploy(env: Env, site: Site, now: number, from: (env: Env, site: Site) => Promise<any> = async () => (await deploys(env, site, 1))[0]) {
   const d = await from(env, site); if (!d) return; const state = String(d.state ?? d.readyState); if (d.uid === site.deploy_id && state === site.deploy_state) return;
@@ -144,6 +150,7 @@ export async function minute(env: Env, now = Date.now()) {
   if (env.AGENT && t.hour === 3 && t.minute === 0) await safe("forms", () => plan(env, now)); if (env.AGENT && t.hour === 4 && t.minute === 10) await safe("nightly", () => nightly(env, t.day, now));
   if (t.hour === 4 && t.minute === 20) await safe("visits", () => forgetVisits(env, s.tz, now));
   // These two can take most of a minute, so everything else goes first.
+  if (s.heals && m % 4 === 1) { await safe("fixes", () => watchFixes(env, now)); await safe("pick", () => pickFix(env, now)); }
   await Promise.all([safe("calls", () => chasing(env, now)), env.AGENT && s.hands ? safe("pictures", () => pictures(env, now)) : null, s.jobs ? safe("jobs", () => (env.AGENT ? tell(env, "/jobs", { now }) : jobTick(env, now))) : null]);
   if (t.hour === 4 && t.minute === 0) await safe("prune", () => prune(env, now, s.tz));
 }

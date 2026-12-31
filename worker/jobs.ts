@@ -4,6 +4,8 @@ import { all, DAY, dayStart, MIN, one, run, settings, short, type Env } from "./
 import { jobSpent } from "./locked/purse";
 import { cheapFrom } from "./route";
 import { send } from "./push";
+import type { Web } from "./web";
+import { KINDS } from "./kinds";
 import { LINKS, SPELLING } from "./rounds";
 
 /** planned: waits for a yes. waiting: its turn or its hour hasn't come. yours: it needs the owner. */
@@ -12,11 +14,15 @@ export type Job = { id: number; kind: string; say: string; plan: string; state: 
 export type Part = { id: number; job_id: number; who: string; does: string; owns: string; needs: string; state: "waiting" | "going" | "done" | "failed" | "stopped"; tries: number; notes: string; out: string; at: number };
 export type NewPart = { who?: string; does: string; owns?: string; /** Which of the parts before it, counted from 0, must have ended first. */ needs?: number[]; notes?: string };
 /** What a part may use. There is no other way to the AI from here. */
-export type Tools = { ask(rules: string, text: string, max: number): Promise<any>; stopped(): Promise<boolean>; now: number };
-export type Kind = { name: string; /** Waits for the cheap hours when the owner wants that. */ heavy?: boolean; /** Parts at the same time, three at most. */ side?: number; parts(env: Env, j: Job): Promise<NewPart[]>; run(env: Env, j: Job, p: Part, t: Tools): Promise<{ notes?: string; out?: unknown; /** More parts, found while working. */ more?: NewPart[] }>; end(env: Env, j: Job, parts: Part[]): Promise<{ say: string; url?: string; yours?: boolean; quiet?: boolean }> };
-export const KINDS: Record<string, Kind> = { links: LINKS, spelling: SPELLING };
+export type Tools = { ask(rules: string, text: string, max: number): Promise<any>; stopped(): Promise<boolean>; now: number; /** His browser, and somewhere to keep a picture. Missing when it is switched off. */ web?: Hands };
+export type Hands = { left(): Promise<number>; attempt: Web["attempt"]; keep(jpg: string): Promise<string>; peekAt?: unknown };
+export type Kind = { name: string; /** The owner can't pick it from the list. */ hidden?: boolean; /** Waits for the cheap hours when the owner wants that. */ heavy?: boolean; /** Parts at the same time, three at most. */ side?: number; parts(env: Env, j: Job): Promise<NewPart[]>; run(env: Env, j: Job, p: Part, t: Tools): Promise<{ notes?: string; out?: unknown; /** More parts, found while working. */ more?: NewPart[] }>; end(env: Env, j: Job, parts: Part[]): Promise<{ say: string; url?: string; yours?: boolean; quiet?: boolean }> };
+KINDS.links = LINKS; KINDS.spelling = SPELLING;
+export { KINDS };
 /** Money ran out. The part goes back as it was, and nothing counts as failed. */
 export class Broke extends Error {}
+/** Something outside isn't ready. The part is looked at again after this long, and that isn't a failed try. */
+export class Later extends Error { constructor(public ms = MIN) { super("later"); } }
 
 const OPEN = "('waiting', 'going')";
 /** Puts a job in the line. It starts at its turn, or at its hour. */
@@ -32,22 +38,23 @@ export async function addParts(env: Env, id: number, l: NewPart[], now: number) 
 export async function stopJob(env: Env, id: number, now = Date.now(), why = "You stopped it.") { const r = await run(env, "update jobs set state = 'stopped', why = ?, done_at = ? where id = ? and state in ('planned', 'waiting', 'going', 'yours')", why, now, id); await run(env, "update parts set state = 'stopped' where job_id = ? and state in ('waiting', 'going')", id); return !!r.meta.changes; }
 
 /** One round, from the minute clock: the next parts that are ready, and no more. */
-export async function jobTick(env: Env, now = Date.now(), busy: () => boolean = () => false): Promise<number> {
+export async function jobTick(env: Env, now = Date.now(), busy: () => boolean = () => false, web?: Hands): Promise<number> {
   const s = await settings(env); if (!s.jobs) return 0;
   // A part that was cut off gets one more go. The second time it is left out.
   await run(env, "update parts set state = case when tries >= 1 then 'failed' else 'waiting' end, tries = tries + 1, notes = case when tries >= 1 then 'It was cut off twice.' else notes end where state = 'going' and at < ?", now - 4 * MIN);
   for (const j of await all<Job>(env, `select * from jobs where state in ${OPEN} and until_at > 0 and until_at <= ?`, now)) { await run(env, "update parts set state = 'stopped' where job_id = ? and state in ('waiting', 'going')", j.id); await finish(env, j, now, "The night was over before I got through it all."); }
   await run(env, "update jobs set state = 'going', why = '' where id = (select id from jobs where state = 'waiting' and from_at <= ? and not exists (select 1 from jobs where state = 'going') order by id limit 1) and state = 'waiting'", now);
   const j = await one<Job>(env, "select * from jobs where state = 'going' order by id limit 1"); if (!j) return 0; const k = KINDS[j.kind]; if (!k) { await run(env, "update jobs set state = 'failed', why = 'I no longer know how to do this one.', done_at = ? where id = ?", now, j.id); return 0; }
-  if (busy()) return 0; const free = Math.min(3, k.side ?? 1) - (await one<{ n: number }>(env, "select count(*) n from parts where job_id = ? and state = 'going'", j.id))!.n; if (free < 1) return 0; const l = await partsOf(env, j.id), over = (p: Part) => !["waiting", "going"].includes(p.state), ready = l.filter((p) => p.state === "waiting" && (p.needs ? p.needs.split(",").every((n) => { const x = l.find((y) => y.id === Number(n)); return !x || over(x); }) : true)).slice(0, free);
-  await Promise.all(ready.map((p) => part(env, k, j, p, now))); const left = await partsOf(env, j.id), at = await job(env, j.id); if (at?.state === "going" && left.every(over)) await finish(env, at, now); return ready.length;
+  if (busy()) return 0; const free = Math.min(3, k.side ?? 1) - (await one<{ n: number }>(env, "select count(*) n from parts where job_id = ? and state = 'going'", j.id))!.n; if (free < 1) return 0; const l = await partsOf(env, j.id), over = (p: Part) => !["waiting", "going"].includes(p.state), ready = l.filter((p) => p.state === "waiting" && p.at <= now && (p.needs ? p.needs.split(",").every((n) => { const x = l.find((y) => y.id === Number(n)); return !x || over(x); }) : true)).slice(0, free);
+  await Promise.all(ready.map((p) => part(env, k, j, p, now, web))); const left = await partsOf(env, j.id), at = await job(env, j.id); if (at?.state === "going" && left.every(over)) await finish(env, at, now); return ready.length;
 }
-async function part(env: Env, k: Kind, j: Job, p: Part, now: number) {
+async function part(env: Env, k: Kind, j: Job, p: Part, now: number, web?: Hands) {
   if (!(await run(env, "update parts set state = 'going', at = ? where id = ? and state = 'waiting'", now, p.id)).meta.changes) return; const mine = "where id = ? and state = 'going' and exists (select 1 from jobs where id = parts.job_id and state = 'going')";
-  const tools: Tools = { now, stopped: async () => (await job(env, j.id))?.state !== "going", ask: async (rules, text, max) => { if ((await job(env, j.id))?.state !== "going") throw new Error("stopped"); try { return await askJson(env, rules, text, max, undefined, { job: j.id, cap: j.cap_micro, alone: true }); } catch (e) { if (e instanceof Stop && e.why === "money") throw new Broke(e.message); throw e; } } };
+  const tools: Tools = { now, web, stopped: async () => (await job(env, j.id))?.state !== "going", ask: async (rules, text, max) => { if ((await job(env, j.id))?.state !== "going") throw new Error("stopped"); try { return await askJson(env, rules, text, max, undefined, { job: j.id, cap: j.cap_micro, alone: true }); } catch (e) { if (e instanceof Stop && e.why === "money") throw new Broke(e.message); throw e; } } };
   try { const r = await k.run(env, j, p, tools), put = await run(env, `update parts set state = 'done', notes = ?, out = ?, at = ? ${mine}`, short(r.notes ?? "", 2000), r.out === undefined ? "" : JSON.stringify(r.out), Date.now(), p.id); if (put.meta.changes && r.more?.length) await addParts(env, j.id, r.more, Date.now()); }
   catch (e) {
     if (e instanceof Broke) { await run(env, "update parts set state = 'waiting' where id = ? and state = 'going'", p.id); await outOfMoney(env, j, now); return; }
+    if (e instanceof Later) { await run(env, "update parts set state = 'waiting', at = ? where id = ? and state = 'going'", now + e.ms, p.id); return; }
     console.error("job", j.kind, String(e)); const why = short((e as Error).message, 200); await run(env, `update parts set state = case when tries >= 1 then 'failed' else 'waiting' end, tries = tries + 1, notes = ? ${mine}`, why, p.id);
   }
 }
@@ -66,8 +73,8 @@ async function finish(env: Env, j: Job, now: number, early = "") {
 /** Everything on the page "What I'm on". */
 export async function jobsView(env: Env, now = Date.now()) {
   const s = await settings(env), l = await all<Job & { n: number; ok: number }>(env, "select j.*, (select count(*) from parts where job_id = j.id) n, (select count(*) from parts where job_id = j.id and state in ('done', 'failed')) ok from jobs j where j.state in ('planned', 'waiting', 'going', 'yours') or j.at > ? order by j.id desc limit 40", now - 14 * DAY), light = (j: any) => ({ id: j.id, kind: j.kind, say: j.say, state: j.state, why: j.why, result: j.result, url: j.url, from: j.from_at, night: j.night, n: j.n, ok: j.ok, at: j.at, done_at: j.done_at, seen: j.seen_at > 0 });
-  const builds = await all(env, "select b.id, b.make_id, b.state, b.saved, b.part, m.name from builds b join makes m on m.id = b.make_id where b.state in ('asked', 'open', 'quiet', 'unsure') order by b.id desc limit 4"), cards = await all(env, "select id, say from actions where state = 'waiting' and at > ? order by id desc limit 6", now - DAY);
-  return { on: s.jobs, now, kinds: Object.entries(KINDS).filter(([, k]) => !k.side).map(([id, k]) => ({ id, name: k.name })), going: l.filter((j) => j.state === "going").map(light), next: l.filter((j) => j.state === "waiting" || j.state === "planned").reverse().map(light), yours: l.filter((j) => j.state === "yours").map(light), past: l.filter((j) => ["done", "stopped", "failed"].includes(j.state)).slice(0, 12).map(light), cards, builds: builds.map((b) => ({ id: b.make_id, name: b.name, part: b.part, state: b.state, saved: b.saved ? JSON.parse(b.saved).length : 0 })) };
+  const builds = await all(env, "select b.id, b.make_id, b.state, b.saved, b.part, coalesce(m.name, '') name from builds b left join makes m on m.id = b.make_id where b.state in ('asked', 'open', 'quiet', 'unsure') order by b.id desc limit 4"), cards = await all(env, "select id, say from actions where state = 'waiting' and at > ? order by id desc limit 6", now - DAY);
+  return { on: s.jobs, now, kinds: Object.entries(KINDS).filter(([, k]) => !k.side && !k.hidden).map(([id, k]) => ({ id, name: k.name })), going: l.filter((j) => j.state === "going").map(light), next: l.filter((j) => j.state === "waiting" || j.state === "planned").reverse().map(light), yours: l.filter((j) => j.state === "yours").map(light), past: l.filter((j) => ["done", "stopped", "failed"].includes(j.state)).slice(0, 12).map(light), cards, builds: builds.map((b) => ({ id: b.make_id, name: b.name, part: b.part, state: b.state, saved: b.saved ? JSON.parse(b.saved).length : 0 })) };
 }
 export async function jobView(env: Env, id: number) {
   const j = await job(env, id); if (!j) return null; if (["done", "yours", "failed", "stopped"].includes(j.state) && !j.seen_at) await run(env, "update jobs set seen_at = ? where id = ?", Date.now(), id);
