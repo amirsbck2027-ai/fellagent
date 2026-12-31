@@ -15,7 +15,7 @@ In GitHub: **Settings > Secrets and variables > Actions > New repository secret*
 | `DEEPSEEK_API_KEY` | Explains errors and answers harder questions | For the AI |
 | `VERCEL_TOKEN` | Sees failed versions, and can go back to the one before | Optional |
 | `CODE_TOKEN` | Reads a site's code and suggests changes. A GitHub fine-grained token for only the repositories he may touch, with Contents and Pull requests set to Read and write | Optional |
-| `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM`, `CALL_TO` | Rings my phone when a site is down. The first three come from twilio.com, the last is my number, such as +6591234567 | Optional |
+| `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM`, `CALL_TO` | A paid phone line, instead of the free Telegram calls below. The first three come from twilio.com, the last is my number, such as +6591234567 | Optional |
 
 Notification keys, sign-in sessions and each site's keys are made by the app.
 
@@ -42,6 +42,18 @@ He opens sites in his own browser on Cloudflare, and I can watch or take over in
 No setup makes this risk-free. Give him accounts with only the access he needs, and use test accounts where you can.
 
 The browser is free for 10 minutes a day (`BROWSER_MINUTES` in `wrangler.jsonc`).
+
+## Calls through Telegram
+
+Fella rings from his own Telegram account, which is free. Connect it in **Settings > Alerts > I call you**: the two keys come from [my.telegram.org](https://my.telegram.org/apps), signed in with that account's number. Everything typed there is encrypted with a key made from `OWNER_KEY`. He rings five minutes after a site goes down if nobody has opened the alert, three times at most for one problem and ten times a day in all. The ring is an alarm, with no voice.
+
+## Clients
+
+- **Requests**: each client has one private link, on their page in the app. They tap the place on a picture of their site, say what they want and add a photo. The link opens only that client's sites, and **Make new links** ends the old one.
+- **Bills** carry a PayNow code for the number in **Settings > Getting paid**, with the amount and bill number filled in. PayNow doesn't tell Fella when money arrives, so bills are marked paid by hand. Bills and reminders are only ever written, never sent by themselves.
+- **Visitors** are counted without cookies. Nothing that identifies a person is kept.
+- **Pictures**: after an update and once a night, Fella takes a picture of each public front page and says so if something disappeared.
+- **Form test**: off to begin with. Every night at 3 it sends one marked test through each contact form with `data-fella="message"`. Sites that hold personal details are always left out.
 
 ## What the AI costs
 

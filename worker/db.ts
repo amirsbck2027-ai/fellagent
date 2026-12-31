@@ -5,8 +5,11 @@ export interface Env {
   OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string;
   /** Fella's own computer: one durable object that keeps files and drives the browser. */
   AGENT?: { idFromName(n: string): any; get(id: any): { fetch(r: Request | string, i?: RequestInit): Promise<Response> } }; BROWSER?: { fetch(r: string, i?: RequestInit): Promise<Response> }; AI?: any; BROWSER_MINUTES?: string;
+  /** Tests stand in for Telegram here. */
+  TELE?: unknown;
   /** Tests point this at a real Chrome. */
   CDP?: () => Promise<{ ws: any; close(): Promise<unknown> }>;
+  LIMIT_ASK?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   CODE_TOKEN?: string; TWILIO_SID?: string; TWILIO_TOKEN?: string; TWILIO_FROM?: string; CALL_TO?: string;
 }
 export const agent = (env: Env, path: string, init?: RequestInit) => env.AGENT!.get(env.AGENT!.idFromName("fella")).fetch(new Request(`https://agent${path}`, init));
@@ -18,10 +21,10 @@ export type Site = {
   id: string; name: string; url: string; private: number; level: "all" | "important" | "down" | "off"; muted_until: number; every: number; keyword: string; extra_url: string; link: string;
   vercel_project: string; vercel_team: string; secret: string; pubkey: string; state: "new" | "up" | "slow" | "down"; fails: number; slows: number; slow_ms: number;
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
-  web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number;
+  pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -56,8 +59,23 @@ const LATER = [
   `create table if not exists logins (id text primary key, site_id text not null, role text not null, box text not null, url text not null default '', safe integer not null default 0, made integer not null default 0, state text not null default 'new', at integer not null, used_at integer not null default 0)`,
   `create table if not exists calls (id text primary key, issue_id integer, say text not null, tries integer not null default 0, state text not null default 'waiting', next_at integer not null, at integer not null)`,
   `create table if not exists routines (id integer primary key, say text not null, hour integer not null, days text not null default '', active integer not null default 1, last_day text not null default '')`,
+  // Version 3: pictures, visitors, requests from clients, bills, leads and the nightly form test.
+  `alter table sites add column pic text not null default ''`, `alter table sites add column full text not null default ''`, `alter table sites add column tag text not null default ''`,
+  `alter table issues add column pic text not null default ''`, `alter table issues add column good text not null default ''`,
+  `alter table routines add column last integer not null default 0`, `alter table routines add column path text not null default ''`,
+  `create table if not exists looks (id integer primary key, site_id text not null, day text not null, at integer not null, pic text not null, was text not null default '', words text not null default '', diff text not null default '', ok integer not null default 0)`,
+  `create index if not exists looks_site on looks (site_id, at)`,
+  `create table if not exists shots (id integer primary key, site_id text not null, why text not null, ref integer not null default 0, tries integer not null default 0, at integer not null, unique (site_id, why, ref))`,
+  `create table if not exists seen (site_id text not null, day text not null, h text not null, at integer not null, primary key (site_id, day, h)) without rowid`,
+  `create table if not exists visits (site_id text not null, day text not null, what text not null, k text not null, n integer not null default 0, primary key (site_id, day, what, k)) without rowid`,
+  `create table if not exists requests (id integer primary key, client_id text not null, site_id text not null, event_id integer, say text not null, x real, y real, pic text not null default '', photo text not null default '', state text not null default 'new', note text not null default '', at integer not null, done_at integer not null default 0)`,
+  `create index if not exists requests_client on requests (client_id, at)`,
+  `create table if not exists bills (n integer primary key, client_id text not null, what text not null, amount integer not null, due text not null, remind integer not null default 1, token text not null unique, at integer not null, paid_at integer not null default 0, reminded_at integer not null default 0)`,
+  `create table if not exists income (id integer primary key, client_id text not null, amount integer not null, at integer not null, bill integer)`,
+  `create table if not exists leads (id text primary key, name text not null, who text not null default '', phone text not null default '', note text not null default '', stage text not null default 'ask', at integer not null, next_at integer not null default 0)`,
+  `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "2";
+const VERSION = "3";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
@@ -77,6 +95,14 @@ export const one = <T = any>(env: Env, sql: string, ...a: unknown[]): Promise<T 
 export const run = (env: Env, sql: string, ...a: unknown[]): Promise<{ meta: { changes: number; last_row_id: number } }> => env.DB.prepare(sql).bind(...a).run();
 
 export async function settings(env: Env): Promise<Settings> { const v = await one<{ v: string }>(env, "select v from meta where k = 'settings'"); return { ...DEFAULTS, ...(v ? JSON.parse(v.v) : {}) }; }
+
+/** Who the owner is to clients, and where they are paid and rung. Kept in the database only, never in the code. */
+export type Me = { name: string; paynow: string; ring: string };
+export async function owner(env: Env): Promise<Me> { const v = await one<{ v: string }>(env, "select v from meta where k = 'me'"); return { name: "", paynow: "", ring: "", ...(v ? JSON.parse(v.v) : {}) }; }
+export const meta = async (env: Env, k: string) => (await one<{ v: string }>(env, "select v from meta where k = ?", k))?.v ?? "";
+export const setMeta = (env: Env, k: string, v: string) => run(env, "insert or replace into meta (k, v) values (?, ?)", k, v);
+/** A Singapore number without its country code gets one. */
+export const intl = (s: unknown) => { const d = String(s ?? "").replace(/\D/g, ""); return d.length === 8 ? `65${d}` : d.length >= 9 && d.length <= 15 ? d : ""; };
 
 const fmts = new Map<string, Intl.DateTimeFormat>();
 const fmt = (tz: string) => { let f = fmts.get(tz); if (!f) fmts.set(tz, (f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }))); return f; };

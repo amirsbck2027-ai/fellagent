@@ -1,5 +1,6 @@
 /** The line to Fella's computer: what he is doing, and what he sees. Only open while someone is looking. */
-import { useEffect, useRef, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { toast } from "./kit";
 export type Tab = { id: number; title: string; url: string; host: string; site: string; name: string; as: string; wide: boolean; loading: boolean; hidden: boolean; stopped: number; ask: string };
 export type Now = { busy: boolean; say: string; steps: string[]; tabs: Tab[]; on: number; left: number };
@@ -18,3 +19,6 @@ export function useLive(active: boolean, done: () => void) {
   return { now, set, move, on, pic, paint, send: (x: object) => { if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(x)); else toast("Lost the connection for a moment. Try again."); } };
 }
 export type Live = ReturnType<typeof useLive>;
+export const LiveBox = createContext<Live | null>(null);
+/** Every page shares one line, so the bar at the bottom always knows what he is doing. */
+export const useNow = () => useContext(LiveBox)!;

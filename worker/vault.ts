@@ -5,6 +5,9 @@ async function key(env: Env) { const k = await crypto.subtle.importKey("raw", by
 const bind = (site: string, id: string) => bytes(`${site}|${id}`) as BufferSource;
 async function lock(env: Env, site: string, id: string, v: object) { const iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: bind(site, id) }, await key(env), bytes(JSON.stringify(v)) as BufferSource)); return `${b64u(iv)}.${b64u(c)}`; }
 export async function unlock(env: Env, l: Login): Promise<{ user: string; pass: string }> { const [iv, c] = l.box.split("."); try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: bind(l.site_id, l.id) }, await key(env), unb64u(c)))); } catch { throw new Error(`I can't open the ${l.role} login any more, because OWNER_KEY changed. Type it in again.`); } }
+/** The same lock for anything else that must not be readable from the database alone. */
+export const lockUp = (env: Env, name: string, v: object) => lock(env, "fella", name, v);
+export async function lookIn<T>(env: Env, name: string, box: string): Promise<T | null> { const [iv, c] = box.split("."); try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: bind("fella", name) }, await key(env), unb64u(c)))); } catch { return null; } }
 /** Everything about a login except the password. */
 export async function logins(env: Env, site: string) { return Promise.all((await all<Login>(env, "select * from logins where site_id = ? order by role", site)).map(async ({ box, ...l }) => ({ ...l, user: await unlock(env, { ...l, box }).then((x) => x.user, () => "") }))); }
 export async function keep(env: Env, s: Site, b: { id?: string; role?: unknown; user?: unknown; pass?: unknown; url?: unknown; safe?: unknown }, made = 0): Promise<string> {

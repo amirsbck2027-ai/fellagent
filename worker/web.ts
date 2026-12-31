@@ -12,7 +12,7 @@ export const DANGER = /\b(delete|remove|destroy|erase|log ?out|sign ?out|unsubsc
 const RISKY = /[/?=_-](log-?_?out|sign-?_?out|delete|remove|destroy|unsubscribe|deactivate|cancel)([/?&=_-]|$)/i;
 export type Step = { do: "type" | "choose" | "tick" | "press" | "attach"; k: string; n: string; i: number; text?: string; file?: string; agree?: string };
 export type Plan = { site: string; login: string; path: string; wide: boolean; steps: Step[]; role?: string };
-type Tab = { id: number; target: string; ses: string; ctx: string; frame: string; site: Site | null; login: Login | null; host: string; title: string; url: string; wide: boolean; hand: boolean; free: boolean; write: boolean; last: number; loading: boolean; stopped: string[]; errors: number; asked: string; agree: string; ask: string };
+type Tab = { id: number; target: string; ses: string; ctx: string; frame: string; site: Site | null; login: Login | null; host: string; title: string; url: string; wide: boolean; hand: boolean; free: boolean; write: boolean; last: number; loading: boolean; stopped: string[]; errors: number; asked: string; agree: string; ask: string; quiet?: boolean; bad?: number };
 export type Move = { tab: number; x: number; y: number; do: string; say: string };
 export interface Screen { pic(tab: number, d: string): void; move(m: Move): void; change(): void; watched(): boolean; file(id: string): Promise<{ name: string; type: string; data: Uint8Array } | null> }
 
@@ -35,7 +35,7 @@ export class Web {
   constructor(private env: Env, private screen: Screen) {}
   get live() { return !!this.cdp; }
   tab(id?: unknown) { return this.tabs.find((t) => t.id === Number(id)) ?? (id === undefined || id === null || id === "" ? this.tabs.find((t) => t.id === this.on) : undefined); }
-  view() { return this.tabs.map((t) => ({ id: t.id, title: t.title, url: t.url, host: t.host, site: t.site?.id ?? "", name: t.site?.name ?? t.host, as: t.login?.role ?? "", wide: t.wide, loading: t.loading, hidden: !this.canRead(t), stopped: t.stopped.length, ask: t.ask })); }
+  view() { return this.tabs.filter((t) => !t.quiet).map((t) => ({ id: t.id, title: t.title, url: t.url, host: t.host, site: t.site?.id ?? "", pic: t.site?.pic ?? "", name: t.site?.name ?? t.host, as: t.login?.role ?? "", wide: t.wide, loading: t.loading, hidden: !this.canRead(t), stopped: t.stopped.length, ask: t.ask })); }
   /** A private site's signed-in pages are for the owner's eyes. The AI only gets them if the login was marked as one with no real people in it. */
   canRead(t: Tab) { return t.site ? !(t.site.private && (t.hand || (t.login && !t.login.safe))) : !t.hand; }
   async left() { const day = local(Date.now(), (await settings(this.env)).tz).day; if (day !== this.today) { this.today = day; this.used = (await one<{ web: number }>(this.env, "select web from usage where day = ?", day))?.web ?? 0; } return Math.max(0, (Number(this.env.BROWSER_MINUTES) || 10) * 60 - this.used - (this.began ? Math.round((Date.now() - this.began) / 1000) : 0)); }
@@ -61,7 +61,7 @@ export class Web {
     else if (m === "Page.frameStartedLoading" && p.frameId === t.frame) { t.loading = true; t.last = Date.now(); this.screen.change(); } else if (m === "Page.frameStoppedLoading" && p.frameId === t.frame) { t.loading = false; t.last = Date.now(); void this.label(t); }
     else if (m === "Page.frameNavigated" && !p.frame.parentId) { t.url = p.frame.url; t.errors = 0; t.last = Date.now(); if (!this.mine(t, t.url)) t.hand = true; }
     else if (m === "Page.navigatedWithinDocument" && p.frameId === t.frame) { t.url = p.url; t.last = Date.now(); this.screen.change(); }
-    else if (m === "Page.javascriptDialogOpening") { if (t.free && p.type !== "beforeunload") { t.ask = short(p.message, 200) || "Carry on?"; return this.screen.change(); } const yes = p.type === "beforeunload" || p.type === "alert" || (!!t.agree && t.agree === short(p.message, 200)); if (!yes) t.asked = short(p.message, 200); this.cdp!.send("Page.handleJavaScriptDialog", { accept: yes }, s).catch(() => {}); } else if (m === "Runtime.exceptionThrown") t.errors++;
+    else if (m === "Page.javascriptDialogOpening") { if (t.free && p.type !== "beforeunload") { t.ask = short(p.message, 200) || "Carry on?"; return this.screen.change(); } const yes = p.type === "beforeunload" || p.type === "alert" || (!!t.agree && t.agree === short(p.message, 200)); if (!yes) t.asked = short(p.message, 200); this.cdp!.send("Page.handleJavaScriptDialog", { accept: yes }, s).catch(() => {}); } else if (m === "Runtime.exceptionThrown") t.errors++; else if (m === "Network.responseReceived" && t.quiet && p.response.status >= 400 && ["Document", "XHR", "Fetch"].includes(p.type)) t.bad = p.response.status;
   }
   private kids = new Map<string, Tab>();
   /** New windows are closed. Frames and workers inside a page get the same rules as the page before they may run. */
@@ -91,28 +91,49 @@ export class Web {
   private async fresh(t: Tab) { if (t.id !== this.on || !this.screen.watched()) return; let d = await this.photo(t, 62).catch(() => ""); if (!d) { await wait(600); d = await this.photo(t, 62).catch(() => ""); } if (d && t.id === this.on) this.screen.pic(t.id, d); }
   /** A phone page zooms itself when a box is typed in. Unzoomed, taps land where they look like they do. */
   private flat(t: Tab) { return this.cdp?.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 }, t.ses).catch(() => {}); }
-  private async size(t: Tab) { const c = this.cdp!; await c.send("Emulation.setDeviceMetricsOverride", t.wide ? { width: 1200, height: 760, deviceScaleFactor: 1, mobile: true } : { width: 390, height: 740, deviceScaleFactor: 2, mobile: true }, t.ses); await c.send("Emulation.setTouchEmulationEnabled", { enabled: !t.wide }, t.ses); await this.flat(t); }
+  private async size(t: Tab) { const c = this.cdp!; await c.send("Emulation.setDeviceMetricsOverride", t.wide ? { width: 1200, height: 760, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: "landscapePrimary", angle: 90 } } : { width: 390, height: 740, deviceScaleFactor: 2, mobile: true, screenWidth: 390, screenHeight: 740, screenOrientation: { type: "portraitPrimary", angle: 0 } }, t.ses); await c.send("Emulation.setTouchEmulationEnabled", { enabled: !t.wide }, t.ses); await this.flat(t); }
 
   /** Opens a site, signed in if a login was given, or any public page when site is null. */
-  async open(site: Site | null, login: Login | null, path: string, wide = false): Promise<Tab> {
+  async open(site: Site | null, login: Login | null, path: string, wide = false, quiet = false): Promise<Tab> {
     const url = site ? new URL(path || "/", site.url) : new URL(path); if (!["http:", "https:"].includes(url.protocol)) throw new Error("I can only open web addresses."); const host = (site ? new URL(site.url) : url).host.replace(/^www\./, ""); if (url.host.replace(/^www\./, "") !== host) throw new Error(`That page isn't on ${host}.`);
-    await this.start(); this.touch = Date.now(); const c = this.cdp!, had = this.tabs.find((t) => (site ? t.site?.id === site.id : !t.site && t.host === host) && (t.login?.id ?? "") === (login?.id ?? "") && !t.hand); if (had) { this.show(had.id); if (had.wide !== wide) { had.wide = wide; await this.size(had); } await this.nav(had, url.href); return had; }
-    if (this.tabs.length >= 5) await this.close(this.tabs.find((t) => t.id !== this.on)!.id);
+    await this.start(); this.touch = Date.now(); const c = this.cdp!, had = quiet ? undefined : this.tabs.find((t) => !t.quiet && (site ? t.site?.id === site.id : !t.site && t.host === host) && (t.login?.id ?? "") === (login?.id ?? "") && !t.hand); if (had) { this.show(had.id); if (had.wide !== wide) { had.wide = wide; await this.size(had); } await this.nav(had, url.href); return had; }
+    if (!quiet && this.tabs.filter((t) => !t.quiet).length >= 5) await this.close(this.tabs.find((t) => t.id !== this.on && !t.quiet)!.id);
     const { browserContextId: ctx } = await c.send("Target.createBrowserContext", { disposeOnDetach: true }), { targetId } = await c.send("Target.createTarget", { url: "about:blank", browserContextId: ctx }), { sessionId: ses } = await c.send("Target.attachToTarget", { targetId, flatten: true });
-    const t: Tab = { id: this.next++, target: targetId, ses, ctx, frame: "", site, login, host, title: site?.name ?? host, url: url.href, wide, hand: false, free: false, write: false, last: Date.now(), loading: true, stopped: [], errors: 0, asked: "", agree: "", ask: "" };
-    t.frame = (await c.send("Page.getFrameTree", {}, ses)).frameTree.frame.id; this.tabs.push(t); this.show(t.id);
+    const t: Tab = { id: this.next++, target: targetId, ses, ctx, frame: "", site, login, host, title: site?.name ?? host, url: url.href, wide, hand: false, free: false, write: false, last: Date.now(), loading: true, stopped: [], errors: 0, asked: "", agree: "", ask: "", quiet };
+    t.frame = (await c.send("Page.getFrameTree", {}, ses)).frameTree.frame.id; this.tabs.push(t); if (!quiet) this.show(t.id);
     await Promise.all([c.send("Fetch.enable", { patterns: WATCH }, ses), c.send("Page.enable", {}, ses), c.send("Runtime.enable", {}, ses), c.send("Network.enable", {}, ses).then(() => c.send("Network.setBypassServiceWorker", { bypass: true }, ses)).then(() => c.send("Network.disable", {}, ses)).catch(() => {}), c.send("Page.addScriptToEvaluateOnNewDocument", { source: KEEP }, ses), c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, ses), this.size(t)]);
     if (login) await this.signIn(t, login); if (!login || path) await this.nav(t, url.href); return t;
   }
   private async nav(t: Tab, url: string) { t.loading = true; t.stopped = []; const r = await this.cdp!.send("Page.navigate", { url }, t.ses, 25000); if (r.errorText && !/ABORTED/.test(r.errorText)) { t.loading = false; throw new Error(`${t.host} didn't open (${r.errorText.replace("net::ERR_", "").replace(/_/g, " ").toLowerCase()}).`); } await this.calm(t, 12000); }
   show(id: number) { if (!this.tabs.some((t) => t.id === id)) return; this.on = id; this.touch = Date.now(); this.screen.change(); this.cast(); }
-  async close(id: number) { const t = this.tabs.find((x) => x.id === id); if (!t) return; this.tabs = this.tabs.filter((x) => x !== t); await this.cdp?.send("Target.disposeBrowserContext", { browserContextId: t.ctx }).catch(() => {}); if (!this.tabs.length) return this.end(); if (this.on === id) this.show(this.tabs.at(-1)!.id); else this.screen.change(); }
+  async close(id: number) { const t = this.tabs.find((x) => x.id === id); if (!t) return; this.tabs = this.tabs.filter((x) => x !== t); await this.cdp?.send("Target.disposeBrowserContext", { browserContextId: t.ctx }).catch(() => {}); if (!this.tabs.length) return this.end(); if (this.on === id) { const l = this.tabs.filter((x) => !x.quiet).at(-1); if (l) this.show(l.id); else { this.on = 0; this.screen.change(); } } else this.screen.change(); }
   /** Sends pictures only while the owner is looking. */
   cast() { const t = this.tab(), c = this.cdp; if (!c) return; const want = t && this.screen.watched() ? t.id : 0; if (this.casting && this.casting !== want) { const o = this.tabs.find((x) => x.id === this.casting); if (o) c.send("Page.stopScreencast", {}, o.ses).catch(() => {}); } this.casting = want; if (want) { void (t!.loading ? this.stream(t!) : this.fresh(t!)); } }
   private stream(t: Tab) { return this.cdp?.send("Page.startScreencast", { format: "jpeg", quality: 62, maxWidth: 1200, maxHeight: 1480, everyNthFrame: 2 }, t.ses).catch(() => {}); }
   private shots: Promise<unknown> = Promise.resolve();
   /** One at a time, with the live stream held: Chrome mixes up the page's size when it does both at once. */
   photo(t: Tab, quality = 80): Promise<string> { const p = this.shots.then(async () => { const c = this.cdp; if (!c || !this.tabs.includes(t)) throw new Error("That page is closed."); await c.send("Page.stopScreencast", {}, t.ses).catch(() => {}); try { return (await c.send("Page.captureScreenshot", { format: "jpeg", quality }, t.ses, 6000)).data as string; } finally { await this.size(t).catch(() => {}); if (this.casting === t.id) await this.stream(t); } }); this.shots = p.catch(() => {}); return p; }
+  /** The whole page as one long picture, up to seven screens. */
+  private async tall(t: Tab): Promise<string> { const c = this.cdp!; await this.js(t, "sweep"); await wait(700); const { h } = await this.read(t); return (await c.send("Page.captureScreenshot", { format: "jpeg", quality: 70, captureBeyondViewport: true, clip: { x: 0, y: 0, width: 390, height: Math.min(Math.max(h, 740), 5200), scale: 0.75 } }, t.ses, 12000)).data; }
+  /** Looks at one public page by itself, without a tab the owner sees, and closes it again. Never signed in, never changes anything. */
+  async peek(site: Site, path: string, all: boolean): Promise<{ pic: string; wide: string; full: string; words: any; code: number }> {
+    const t = await this.open(site, null, path, false, true); try { await wait(500); const code = (await this.read(t)).code, words = await this.js(t, "marks"), pic = await this.photo(t, 74); if (!all) return { pic, wide: "", full: "", words, code }; const full = await this.tall(t); await this.js(t, "top"); t.wide = true; await this.size(t); await wait(700); return { pic, wide: await this.photo(t, 74), full, words, code }; } finally { await this.close(t.id); }
+  }
+  /** How much of two pictures differs, from 0 to 1. Worked out inside an empty page. */
+  async apart(a: string, b: string): Promise<number> {
+    await this.start(); const c = this.cdp!, { browserContextId } = await c.send("Target.createBrowserContext", { disposeOnDetach: true });
+    try { const { targetId } = await c.send("Target.createTarget", { url: "about:blank", browserContextId }), { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true }), js = `(async()=>{const g=async(d)=>{const i=new Image();i.src="data:image/jpeg;base64,"+d;await i.decode();const c=new OffscreenCanvas(39,74),x=c.getContext("2d");x.drawImage(i,0,0,39,74);return x.getImageData(0,0,39,74).data};const a=await g(${JSON.stringify(a)}),b=await g(${JSON.stringify(b)});let n=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>72)n++;return n/(a.length/4)})()`; return Number((await c.send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true }, s, 12000)).result.value) || 0; }
+    finally { await c.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {}); if (!this.tabs.length) await this.end(); }
+  }
+  /** Sends one marked test through a site's own contact form. Only ever for sites where the owner switched this on. */
+  async tryForm(site: Site, code: string): Promise<"sent" | "none" | "hard" | number> {
+    const t = await this.open(site, null, "", false, true); try {
+      let f = await this.js(t, "form"); if (!f.ok && f.to && this.mine(t, f.to) && !RISKY.test(f.to)) { await this.nav(t, f.to); f = await this.js(t, "form"); } if (!f.ok) return "none"; if (f.hard) return "hard";
+      await this.cdp!.send("Network.enable", {}, t.ses).catch(() => {}); t.bad = 0; t.write = true; await this.js(t, "fill", code); await wait(300); await this.js(t, "go"); await this.calm(t, 12000); return t.bad || "sent";
+    } finally { t.write = false; await this.close(t.id); }
+  }
+  /** Where the things in a plan sit in the picture just taken, in percent. */
+  async pins(t: Tab, steps: Step[]): Promise<([number, number] | null)[]> { return this.js(t, "where", steps.map((s) => s.i)); }
   /** Prints a page Fella wrote. It has no scripts and can't load anything from outside. */
   async pdf(html: string): Promise<Uint8Array> {
     await this.start(); this.touch = Date.now(); const c = this.cdp!, { browserContextId } = await c.send("Target.createBrowserContext", { disposeOnDetach: true });
@@ -158,20 +179,22 @@ export class Web {
     if (steps.some((x) => x.text === "{new password}") && !role) throw new Error("Say which role the new login is for, so I can keep it."); const u = new URL(t.url); return { plan: { site: t.site.id, login: t.login?.id ?? "", path: u.pathname + u.search + u.hash, wide: t.wide, steps, ...(role ? { role: short(role, 30) } : {}) }, lines };
   }
   /** Carries out a plan the owner agreed to: those steps, on that page, and nothing else. */
-  async carry(p: Plan): Promise<{ tab: number; text: string }> {
+  async carry(p: Plan, snap?: (pic: string, say: string, x?: number, y?: number) => Promise<void>): Promise<{ tab: number; text: string }> {
     const site = await one<Site>(this.env, "select * from sites where id = ?", p.site), login = p.login ? await one<Login>(this.env, "select * from logins where id = ?", p.login) : null; if (!site || (p.login && !login)) throw new Error("That site or login is gone."); this.busy = true; let t = this.tabs.find((x) => x.site?.id === p.site && (x.login?.id ?? "") === p.login), pass = "", user = "";
     try {
       const here = t && new URL(t.url); if (!t || !here || here.pathname + here.search + here.hash !== p.path) t = await this.open(site, login, p.path, p.wide); else { this.show(t.id); if (t.stopped.length) await this.reload(t); } t.asked = "";
       const first = await Promise.all(p.steps.slice(0, 1).map((s) => this.js(t!, "find", s.k, s.n, s.i))); if (first[0] < 0) throw new Error(`The page has changed since I asked, and I can't be sure which “${p.steps[0].n}” you meant. Nothing was done.`);
+      const film = async (say: string, at?: { x: number; y: number }) => { if (snap && this.canRead(t!) && n < 12) await this.photo(t!, 55).then((d) => snap(d, say, at && (at.x / (t!.wide ? 1200 : 390)) * 100, at && (at.y / (t!.wide ? 760 : 740)) * 100)).catch(() => {}); };
       t.write = true; let n = 0; for (const s of p.steps) {
         const i = await this.js(t, "find", s.k, s.n, s.i); if (i < 0) throw new Error(`I did ${n} of ${p.steps.length} steps, then “${s.n}” wasn't there any more, so I stopped.`);
+        const secret = s.k === "password" || s.text === "{new password}"; if (!secret) await film(s.do === "press" ? `Pressing ${s.n}` : s.do === "tick" ? s.n : s.do === "attach" ? `Attaching ${s.file}` : short(s.text, 40), (await this.js(t, "at", i)) ?? undefined);
         if (s.do === "press" || s.do === "tick") { t.agree = s.agree ?? ""; await this.tap(t, i, s.n); if (s.do === "press") await this.calm(t, 12000); }
         else if (s.do === "choose") { await this.point(t, i, "tap", s.text!); if (!(await this.js(t, "choose", i, s.text))) throw new Error(`“${s.text}” isn't one of the choices in ${s.n}.`); }
         else if (s.do === "attach") { const f = await this.screen.file(s.text!); if (!f) throw new Error("That file is gone."); await this.point(t, i, "tap", s.file!).catch(() => {}); let b = ""; for (let k = 0; k < f.data.length; k += 32768) b += String.fromCharCode(...f.data.subarray(k, k + 32768)); await this.js(t, "attach", i, f.name, f.type.split(";")[0], btoa(b)); await this.calm(t, 6000); }
         else { const made = s.text === "{new password}"; if (made) pass ||= password(); else if (s.k === "field" && /mail|user|login/i.test(s.n)) user = s.text!; await this.point(t, i, "type", made ? "New password" : s.text!); await this.js(t, "focus", i); await this.cdp!.send("Input.insertText", { text: made ? pass : s.text }, t.ses); if (!s.text) await this.key(t, "Backspace"); }
         n++;
       }
-      await this.calm(t); let text = `Did all ${n} steps.`; if (t.asked) text += ` The page asked “${t.asked}” and I said no, so it may not have finished.`;
+      await this.calm(t); await film("Done"); let text = `Did all ${n} steps.`; if (t.asked) text += ` The page asked “${t.asked}” and I said no, so it may not have finished.`;
       if (pass) { try { await keep(this.env, site, { role: p.role, user: user || "unknown", pass }, 1); text += ` The new ${p.role} login is saved under ${site.name}.`; } catch (e) { text += ` I couldn't keep the new login: ${(e as Error).message}`; } } return { tab: t.id, text };
     } finally { if (t) { t.write = false; t.agree = ""; t.stopped = []; } this.busy = false; this.touch = Date.now(); }
   }

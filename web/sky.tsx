@@ -1,5 +1,6 @@
 /** Kite's living sky. Here the weather is the news: clear when every site is fine, overcast when something needs a look, a storm when one is down. */
 import { useEffect, useRef } from "preact/hooks";
+import { Fella, type Feel } from "./fella";
 const FRAG = `precision highp float; uniform vec2 res; uniform float t; uniform vec3 top; uniform vec3 low; uniform vec3 lit; uniform vec3 shade; uniform float cover; uniform float stars; uniform float dpr;
 float h(vec2 p){ p=fract(p*vec2(123.34,345.45)); p+=dot(p,p+34.345); return fract(p.x*p.y); }
 float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
@@ -26,7 +27,10 @@ export function Face({ mood = "day", mark }: { mood?: Mood; mark?: number }) {
     <g class="eyes" fill="#16161a"><rect class="lid" x="34" y={storm ? 36 : 38} width="9" height={storm ? 22 : 18} rx="4.5" /><rect class="lid" x="57" y={storm ? 36 : 38} width="9" height={storm ? 22 : 18} rx="4.5" /></g>
   </svg>;
 }
-export function Sky({ mood }: { mood: Mood }) {
+/** What he does in each weather, unless a page says otherwise. */
+const POSE: Record<Mood, Feel> = { dawn: "wave", day: "wave", dusk: "rest", night: "rest", cloud: "read", storm: "rain" };
+const Cloud = ({ dark }: { dark?: boolean }) => <svg class="cloud" viewBox="0 0 300 98" aria-hidden="true"><path d="M36 94a30 30 0 0 1-3-60 39 39 0 0 1 68-9q49 24 98 0a39 39 0 0 1 68 9 30 30 0 0 1-3 60z" fill={dark ? "#8b95a1" : "#fff"} /><path d="M36 94a30 30 0 0 1-27-19q30 11 62 0 38 15 79 2 41 13 79-2 32 11 62 0a30 30 0 0 1-27 19z" fill={dark ? "#737d89" : "#dfe9f0"} /></svg>;
+export function Sky({ mood, feel, quiet }: { mood: Mood; feel?: Feel; quiet?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!, gl = c.getContext("webgl", { antialias: false, powerPreference: "low-power" }); if (!gl) return;
@@ -39,5 +43,5 @@ export function Sky({ mood }: { mood: Mood }) {
     draw(0); wake(); const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); }), ro = new ResizeObserver(() => draw(last)); io.observe(c); ro.observe(c); document.addEventListener("visibilitychange", wake);
     return () => { dead = true; cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); document.removeEventListener("visibilitychange", wake); gl.getExtension("WEBGL_lose_context")?.loseContext(); };
   }, [mood]);
-  return <><canvas key={mood} ref={ref} aria-hidden="true" /><Face mood={mood} /></>;
+  return <><i class="grad" style={{ background: `linear-gradient(${MOODS[mood][0]}, ${MOODS[mood][1]})` }} /><canvas key={mood} ref={ref} aria-hidden="true" />{mood === "storm" && <div class="rain" aria-hidden="true"><i /><i /></div>}{!quiet && <div class="perch"><div><Fella size={132} feel={feel ?? POSE[mood]} onTap={() => {}} /></div><Cloud dark={mood === "storm"} /></div>}</>;
 }

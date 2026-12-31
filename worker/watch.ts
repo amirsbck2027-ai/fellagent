@@ -1,6 +1,10 @@
 /** The part that never sleeps. Runs every minute from one cron trigger, in plain code. */
 import { tell, agent, ago, all, DAY, local, MIN, one, run, settings, type Env, type Site } from "./db";
 import { chase, chasing } from "./calls";
+import { lateBills, nudges } from "./clients";
+import { plan } from "./forms";
+import { nightly, pictures, queue, stalePics } from "./looks";
+import { forgetVisits } from "./visits";
 import { flush, notify, tidy } from "./notify";
 import { raise, settle } from "./ingest";
 import { summary } from "./ai";
@@ -9,25 +13,28 @@ export const REASON = (code: number, err: string) => err === "timeout" ? "It too
 export async function probe(site: Pick<Site, "url" | "keyword" | "extra_url">) {
   const t = Date.now(), get = (u: string) => fetch(u, { redirect: "follow", signal: AbortSignal.timeout(15000), headers: { "user-agent": "Fella/1.0 (uptime check)", "cache-control": "no-cache" } });
   try {
-    const r = await get(site.url), ms = Date.now() - t; if (r.status >= 400) { r.body?.cancel(); return { ok: false, ms, code: r.status, err: "status" }; }
+    const r = await get(site.url), ms = Date.now() - t; if (r.status >= 400) { r.body?.cancel(); return { ok: false, ms, code: r.status, err: "status", tag: "" }; }
+    const tag = r.headers.get("etag") ?? r.headers.get("last-modified") ?? "";
     if (site.keyword) { if (!(await r.text()).includes(site.keyword)) return { ok: false, ms, code: r.status, err: "keyword" }; } else r.body?.cancel();
     if (site.extra_url) { try { const x = await get(site.extra_url); x.body?.cancel(); if (x.status >= 500) return { ok: false, ms, code: x.status, err: "extra" }; } catch { return { ok: false, ms, code: 0, err: "extra" }; } }
-    return { ok: true, ms, code: r.status, err: "" };
+    return { ok: true, ms, code: r.status, err: "", tag };
   } catch (e) { return { ok: false, ms: Date.now() - t, code: 0, err: (e as Error).name === "TimeoutError" ? "timeout" : "unreachable" }; }
 }
 /** One bad answer is checked again a minute later. Two in a row is an outage. */
 export async function check(env: Env, site: Site, tz: string, now = Date.now(), p?: Awaited<ReturnType<typeof probe>>) {
-  p ??= await probe(site); const fails = p.ok ? 0 : site.fails + 1, slows = p.ok && p.ms > site.slow_ms ? site.slows + 1 : 0, was = site.state;
+  p ??= await probe(site); const tag = p.ok && "tag" in p ? (p.tag as string) : "", newer = !!tag && !!site.tag && tag !== site.tag; const fails = p.ok ? 0 : site.fails + 1, slows = p.ok && p.ms > site.slow_ms ? site.slows + 1 : 0, was = site.state;
   const state: Site["state"] = !p.ok ? (fails >= 2 ? "down" : was) : slows >= 3 ? "slow" : "up", since = state === "down" ? site.down_since || now - MIN : 0, why = p.ok ? "" : REASON(p.code, p.err);
   await env.DB.batch([
-    env.DB.prepare("update sites set state = ?, fails = ?, slows = ?, last_at = ?, last_ms = ?, last_code = ?, last_error = ?, down_since = ? where id = ?").bind(state, fails, slows, now, p.ms, p.code, why, since, site.id),
+    env.DB.prepare("update sites set state = ?, fails = ?, slows = ?, last_at = ?, last_ms = ?, last_code = ?, last_error = ?, down_since = ?, tag = case when ? <> '' then ? else tag end where id = ?").bind(state, fails, slows, now, p.ms, p.code, why, since, tag, tag, site.id),
     env.DB.prepare("insert or replace into checks (site_id, at, ms, ok) values (?, ?, ?, ?)").bind(site.id, now, p.ms, p.ok ? 1 : 0),
     env.DB.prepare("insert into days (site_id, day, n, ok, ms, worst) values (?1, ?2, 1, ?3, ?4, ?4) on conflict (site_id, day) do update set n = n + 1, ok = ok + excluded.ok, ms = ms + excluded.ms, worst = max(worst, excluded.worst)").bind(site.id, local(now, tz).day, p.ok ? 1 : 0, p.ok ? p.ms : 0),
   ]);
   const log = (kind: string, level: string, title: string, issue: number | null) => run(env, "insert into events (site_id, kind, level, title, at, issue_id, read) values (?, ?, ?, ?, ?, ?, 1)", site.id, kind, level, title, now, issue);
+  // The page was put up again: take its picture, but not more than every six hours for pages that change by themselves.
+  if (newer && env.AGENT && !(await one(env, "select 1 from looks where site_id = ? and at > ?", site.id, now - 6 * 60 * MIN))) await queue(env, site.id, "look", 0, now + 2 * MIN);
   if (state === "down" && was !== "down") {
     const i = await raise(env, site, { kind: "down", print: "down", title: `${site.name} is down`, detail: why }, now); await log("down", "critical", why, i.id);
-    await notify(env, { site, kind: "down", level: "critical", title: `${site.name} is down`, body: why, url: `/issue/${i.id}` }, now); if (site.level !== "off") await chase(env, "down", i.id, `${site.name} is down.`, now);
+    await notify(env, { site, kind: "down", level: "critical", title: `${site.name} is down`, body: why, url: `/alarm/${i.id}` }, now); if (env.AGENT && p.code) await queue(env, site.id, "issue", i.id, now); if (site.level !== "off") await chase(env, "down", i.id, `${site.name} is down.`, now);
   } else if (was === "down" && state !== "down") {
     const gone = ago(now - site.down_since); await settle(env, site.id, "down"); await log("up", "critical", `Back after ${gone}`, null);
     await notify(env, { site, kind: "up", level: "critical", title: `${site.name} is back`, body: `It was down for about ${gone}.`, url: `/site/${site.id}` }, now);
@@ -48,7 +55,7 @@ async function watchDeploy(env: Env, site: Site, now: number) {
   if (state === "ERROR") {
     const i = await raise(env, site, { kind: "deploy", print: "deploy", title: `A new version of ${site.name} failed to go live`, detail: what && `The change was: ${what}`, place: d.inspectorUrl ?? "" }, now); await put("New version failed", "important", i.id);
     await notify(env, { site, kind: "deploy", level: "important", title: `${site.name}: new version failed`, body: "Visitors still see the last good one.", url: `/issue/${i.id}` }, now);
-  } else if (state === "READY") { await settle(env, site.id, "deploy"); if (site.deploy_id) await put("New version live", "normal", null); }
+  } else if (state === "READY") { await settle(env, site.id, "deploy"); if (site.deploy_id) { await put("New version live", "normal", null); if (env.AGENT) await queue(env, site.id, "look", 0, now + 2 * MIN); } }
 }
 /** Puts the last good version back, or builds the current one again. Only ever called after the owner said yes. */
 export async function act(env: Env, site: Site, what: "redeploy" | "rollback") {
@@ -93,12 +100,12 @@ async function prune(env: Env, now: number, tz: string) {
   await env.DB.batch([
     env.DB.prepare("delete from checks where at < ?").bind(now - 8 * DAY), env.DB.prepare("delete from days where day < ?").bind(local(now - 400 * DAY, tz).day), env.DB.prepare("delete from events where at < ? and kind not in ('message', 'payment')").bind(now - 180 * DAY), env.DB.prepare("delete from events where at < ?").bind(now - 400 * DAY),
     env.DB.prepare("update issues set state = 'fixed' where state = 'open' and kind in ('error', 'urgent') and last_at < ?").bind(now - 7 * DAY), env.DB.prepare("delete from issues where last_at < ?").bind(now - 180 * DAY), env.DB.prepare("delete from sessions where seen < ?").bind(now - 90 * DAY), env.DB.prepare("delete from challenges where exp < ?").bind(now), env.DB.prepare("delete from cache where at < ?").bind(now - 30 * DAY), env.DB.prepare("delete from chats where at < ?").bind(now - 60 * DAY), env.DB.prepare("delete from calls where at < ?").bind(now - 30 * DAY), env.DB.prepare("update actions set state = 'old' where state = 'waiting' and at < ?").bind(now - DAY), env.DB.prepare("update actions set data = '' where at < ?").bind(now - 60 * DAY), 
-  ]); if (env.AGENT) for (const f of await all(env, "select id from files where at < ? limit 40", now - 90 * DAY)) await agent(env, `/file/${f.id}`, { method: "DELETE" }); await tidy(env, now);
+  ]); if (env.AGENT) for (const f of [...(await all(env, "select id from files where at < ? and by <> 'pic' limit 40", now - 90 * DAY)), ...(await stalePics(env, now)).map((id) => ({ id }))]) await agent(env, `/file/${f.id}`, { method: "DELETE" }); await tidy(env, now);
 }
 /** Tasks the owner asked for at a set hour. One at a time, so each gets its turn within the hour. */
 async function routines(env: Env, t: { day: string; hour: number }, now: number) {
   const w = String(new Date(`${t.day}T12:00:00Z`).getUTCDay()), r = await one(env, "select * from routines where active = 1 and hour = ? and last_day <> ? and (days = '' or instr(days, ?) > 0) order by id limit 1", t.hour, t.day, w); if (!r || (await tell(env, "/state")).busy) return;
-  await run(env, "update routines set last_day = ? where id = ?", t.day, r.id); const said = (await run(env, "insert into chats (role, text, at) values ('me', ?, ?)", r.say, now)).meta.last_row_id; await tell(env, "/run", { q: `${r.say}\n(This is a task the owner set up to run by itself. Say what you found.)`, said, routine: true });
+  await run(env, "update routines set last_day = ? where id = ?", t.day, r.id); const said = (await run(env, "insert into chats (role, text, at) values ('me', ?, ?)", r.say, now)).meta.last_row_id; await tell(env, "/run", { q: `${r.say}\n(This is a task the owner set up to run by itself. Say what you found.)`, said, routine: r.id });
 }
 /** Once per version, tries the browser on this account and notes how it went, so Settings can say so. */
 const TRY = "2";
@@ -113,10 +120,14 @@ export async function minute(env: Env, now = Date.now()) {
   if (env.VERCEL_TOKEN && m % 3 === 0) for (const x of await all<Site>(env, "select * from sites where vercel_project <> '' order by id limit 6 offset ?", (Math.floor(m / 3) * 6) % Math.max(6, Math.ceil((await one<{ n: number }>(env, "select count(*) n from sites where vercel_project <> ''"))!.n / 6) * 6))) await safe(`deploy ${x.id}`, () => watchDeploy(env, x, now));
   if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
   if (m % 5 === 0) await safe("silence", () => silence(env, now));
-  await safe("calls", () => chasing(env, now));
   if (env.AGENT) await safe("routines", () => routines(env, t, now)); if (env.AGENT && m % 5 === 1) await safe("browser", () => tryBrowser(env));
   await safe("flush", () => flush(env, now));
   if (s.summary && t.hour === s.summaryHour && t.minute < 10 && !(await one(env, "select 1 from summaries where day = ?", t.day))) await safe("summary", () => summary(env, t.day, now));
   if (t.hour === 10 && t.minute === 0) await safe("renewals", () => renewals(env, t.day, now));
+  if (t.hour === 10 && t.minute === 5) { await safe("late", () => lateBills(env, t.day, now)); await safe("nudges", () => nudges(env, now)); }
+  if (env.AGENT && t.hour === 3 && t.minute === 0) await safe("forms", () => plan(env, now)); if (env.AGENT && t.hour === 4 && t.minute === 10) await safe("nightly", () => nightly(env, t.day, now));
+  if (t.hour === 4 && t.minute === 20) await safe("visits", () => forgetVisits(env, s.tz, now));
+  // These two can take most of a minute, so everything else goes first.
+  await Promise.all([safe("calls", () => chasing(env, now)), env.AGENT && s.hands ? safe("pictures", () => pictures(env, now)) : null]);
   if (t.hour === 4 && t.minute === 0) await safe("prune", () => prune(env, now, s.tz));
 }

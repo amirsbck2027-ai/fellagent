@@ -2,7 +2,8 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { flushSync } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ChevronLeft, ChevronRight } from "lucide-preact";
+import { ChevronLeft, ChevronRight, RotateCw } from "lucide-preact";
+import { Fella, type Feel } from "./fella";
 
 /* Talking to the server */
 export class Oops extends Error { constructor(m: string, public status: number) { super(m); } }
@@ -23,7 +24,7 @@ export function useLoad<T = any>(path: string, every = 0) {
 /* Moving around */
 let at = (history.state?.i as number) ?? 0; const spots: Record<number, number> = {}; if (history.state?.i === undefined) history.replaceState({ i: 0 }, "");
 let draw: (p: string) => void = () => {};
-const TABS = ["/", "/inbox", "/ask", "/clients"];
+const TABS = ["/", "/inbox", "/ask", "/sites", "/clients"];
 function move(kind: "fwd" | "back" | "none", then: () => void) { const calm = matchMedia("(prefers-reduced-motion: reduce)").matches || innerWidth >= 900, r = document.documentElement; if (kind === "none" || calm || !("startViewTransition" in document)) return then(); r.classList.remove("fwd", "back"); r.classList.add(kind); (document as any).startViewTransition(then).finished.finally(() => r.classList.remove(kind)); }
 export function go(path: string, replace = false) { if (path === location.pathname + location.search) return scrollTo({ top: 0, behavior: "smooth" }); spots[at] = scrollY; const swap = replace || (TABS.includes(path) && TABS.includes(location.pathname)); if (!swap) at++; history[swap ? "replaceState" : "pushState"]({ i: at }, "", path); move(swap ? "none" : "fwd", () => { flushSync(() => draw(path)); scrollTo(0, 0); }); }
 let tapped = false;
@@ -40,6 +41,8 @@ export function Toasts() { const [t, set] = useState<{ t: string; k: number } | 
 export const copy = async (t: string, say = "Copied") => { try { await navigator.clipboard.writeText(t); toast(say); } catch { toast("Couldn't copy. Press and hold the text instead."); } };
 
 /* Words for times and amounts */
+/** The same, as part of a sentence. */
+export const since = (t: number) => { const a = ago(t); return a === "now" ? "just now" : /\d (min|h|d)$/.test(a) ? `${a} ago` : a; };
 export const ago = (t: number) => { if (!t) return "never"; const m = Math.round((Date.now() - t) / 60000); if (m < 1) return "now"; if (m < 60) return `${m} min`; if (m < 1440) return `${Math.round(m / 60)} h`; if (m < 10080) return `${Math.round(m / 1440)} d`; return new Date(t).toLocaleDateString("en-SG", { day: "numeric", month: "short" }); };
 export const when = (t: number) => new Date(t).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export const date = (s: string) => new Date(`${s}T12:00:00`).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" });
@@ -52,11 +55,11 @@ export function Count({ n }: { n: number }) { const [v, set] = useState(0), from
 
 /* Page */
 export type Ic = ComponentType<any>;
-type PageP = { title: string; lead?: string; children?: ComponentChildren; tab?: boolean; hero?: ComponentChildren; right?: ComponentChildren; foot?: ComponentChildren; plain?: boolean };
-export function Page({ title, lead, children, tab, hero, right, foot, plain }: PageP) {
+type PageP = { title: string; lead?: string; children?: ComponentChildren; tab?: boolean; hero?: ComponentChildren; right?: ComponentChildren; left?: ComponentChildren; foot?: ComponentChildren; plain?: boolean };
+export function Page({ title, lead, children, tab, hero, right, left, foot, plain }: PageP) {
   const [solid, set] = useState(false), ref = useRef<HTMLDivElement>(null);
   useEffect(() => { document.title = title === "Home" ? "Fella" : `${title} · Fella`; const f = () => set(scrollY > (hero ? (ref.current?.offsetHeight ?? 380) - 90 : 40)); f(); addEventListener("scroll", f, { passive: true }); return () => removeEventListener("scroll", f); }, [title, !!hero]);
-  return <><header class={`bar ${solid ? "solid" : ""} ${hero ? "over" : ""}`}>{tab ? <span class="gap44" /> : <IB icon={ChevronLeft} label="Back" onClick={back} />}<b aria-hidden={!solid}>{title}</b>{right ?? <span class="gap44" />}</header>
+  return <><header class={`bar ${solid ? "solid" : ""} ${hero ? "over" : ""}`}>{left ?? (tab ? <span class="gap44" /> : <IB icon={ChevronLeft} label="Back" onClick={back} />)}<b aria-hidden={!solid}>{title}</b>{right ?? <span class="gap44" />}</header>
     <main class={`page ${tab ? "tab" : ""} ${hero ? "hero" : ""} ${foot ? "foot" : ""}`}>{hero ? <div ref={ref}>{hero}</div> : !plain && <><h1 class="title">{title}</h1>{lead && <p class="lead">{lead}</p>}</>}{children}</main>{foot && <div class="fixed"><div>{foot}</div></div>}</>;
 }
 export const IB = ({ icon: I, label, onClick }: { icon: Ic; label: string; onClick: () => void }) => <button class="ib" aria-label={label} title={label} onClick={onClick}><I size={24} strokeWidth={1.9} /></button>;
@@ -73,8 +76,24 @@ export const Toggle = ({ on, label, set }: { on: boolean; label: string; set: (v
 export function Field({ label, hint, area, ...p }: { label: string; hint?: string; area?: boolean; [k: string]: any }) { return <label class="field"><span>{label}</span>{p.children ? <select {...p} /> : area ? <textarea {...p} /> : <input {...p} />}{hint && <small>{hint}</small>}</label>; }
 export function Seg<V extends string>({ items, value, set }: { items: [V, string][]; value: V; set: (v: V) => void }) { const i = Math.max(0, items.findIndex((x) => x[0] === value)); return <div class="seg" role="tablist"><i style={{ width: `calc((100% - 8px) / ${items.length})`, transform: `translateX(${i * 100}%)` }} />{items.map(([v, l]) => <button key={v} role="tab" aria-selected={v === value} class={v === value ? "on" : ""} onClick={() => set(v)}>{l}</button>)}</div>; }
 export const Facts = ({ rows }: { rows: ([string, ComponentChildren] | false | null | undefined | 0 | "")[] }) => <dl class="facts">{(rows.filter(Boolean) as [string, ComponentChildren][]).map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>;
-export const Empty = ({ title, body, children }: { title: string; body: string; children?: ComponentChildren }) => <div class="empty"><h2 class="h2">{title}</h2><p class="mu">{body}</p>{children && <div style={{ marginTop: 18 }}>{children}</div>}</div>;
-export const Wait = ({ err, n = 4 }: { err?: string; n?: number }) => err ? <Empty title="Couldn't load this" body={err}><Btn kind="ghost sm" onClick={() => dispatchEvent(new Event("fresh"))}>Try again</Btn></Empty> : <div aria-label="Loading" style={{ display: "grid", gap: 14, paddingTop: 8 }}>{Array.from({ length: n }, (_, i) => <div key={i} class="skel" style={{ height: i ? 52 : 90 }} />)}</div>;
+/** Nothing here, something broke, or he is waiting: Fella says so himself. */
+export const Empty = ({ title, body, children, feel = "rest" }: { title: string; body: string; children?: ComponentChildren; feel?: Feel }) => <div class="empty"><Fella size={112} feel={feel} onTap={() => {}} /><h2 class="h2">{title}</h2><p class="mu">{body}</p>{children && <div class="ec">{children}</div>}</div>;
+export const Wait = ({ err, pics }: { err?: string; pics?: boolean }) => err ? <Empty feel="worry" title="Couldn't load this" body={err}><Btn kind="ghost sm" icon={RotateCw} onClick={() => dispatchEvent(new Event("fresh"))}>Try again</Btn></Empty> : <div class="wait" aria-label="Loading">{pics ? <div class="grid">{[0, 1, 2, 3].map((i) => <div key={i} class="skel" style={{ aspectRatio: "3 / 4", borderRadius: 20 }} />)}</div> : <><div class="skel" style={{ height: 148, borderRadius: 22 }} />{[0, 1, 2].map((i) => <div key={i} class="wr"><i class="skel" /><span><b class="skel" /><em class="skel" /></span></div>)}</>}</div>;
+
+/* Pictures of sites */
+export const shotSrc = (id: string) => `/api/file/${id}`;
+/** A picture of a website. Until the first one is taken, its first letter stands in. */
+export function Shot({ id, name, wide, state = "", children }: { id?: string; name: string; wide?: boolean; state?: string; children?: ComponentChildren }) { return <span class={`shotp ${wide ? "w" : ""} ${state}`}>{id ? <img src={shotSrc(wide ? id.replace(/-p$/, "-l") : id)} alt="" loading="lazy" draggable={false} /> : <b>{name[0]?.toUpperCase()}</b>}{children}</span>; }
+/** Two pictures of the same page. Drag the line to see what changed. */
+export function Compare({ a, b, la = "Before", lb = "After" }: { a: string; b: string; la?: string; lb?: string }) {
+  const [v, set] = useState(50); return <div class="cmp" style={{ "--v": `${v}%` }}><img src={shotSrc(a)} alt={la} draggable={false} /><img class="top" src={shotSrc(b)} alt={lb} draggable={false} /><em class="la">{la}</em><em class="lb">{lb}</em><i><span><ChevronLeft size={15} /><ChevronRight size={15} /></span></i><input type="range" min="0" max="100" value={v} aria-label={`${la} or ${lb}`} onInput={(e) => set(+e.currentTarget.value)} /></div>;
+}
+/** A round button with its word underneath. */
+export function Act({ icon: I, label, onClick, to, href, tone = "" }: { icon: Ic; label: string; onClick?: () => unknown; to?: string; href?: string; tone?: string }) { const x = <><span><I size={22} strokeWidth={1.9} /></span>{label}</>; return href ? <a class={`act1 ${tone}`} href={href} target="_blank" rel="noopener">{x}</a> : to ? <a class={`act1 ${tone}`} {...link(to)}>{x}</a> : <button class={`act1 ${tone}`} onClick={onClick}>{x}</button>; }
+/** How much of something is used, as a ring that fills. */
+export function Ring({ v, label, sub, tone = "" }: { v: number; label: ComponentChildren; sub: string; tone?: string }) { const c = 2 * Math.PI * 34, k = Math.min(1, Math.max(0.012, v)); return <div class={`ring1 ${tone}`}><div><svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="34" /><circle class="f" cx="42" cy="42" r="34" stroke-dasharray={`${(c * k).toFixed(1)} ${c.toFixed(1)}`} transform="rotate(-90 42 42)" /></svg><b>{label}</b></div><span>{sub}</span></div>; }
+/** A small mark for a site: a corner of its own front page. */
+export const Fav = ({ id, name, size = 40 }: { id?: string; name: string; size?: number }) => <i class="favp" style={{ width: size, height: size }}>{id ? <img src={shotSrc(id)} alt="" loading="lazy" /> : name[0]?.toUpperCase()}</i>;
 
 /* Asking before anything that can't be undone */
 type Q = { title: string; body: string; yes: string; danger?: boolean; done: (v: boolean) => void };

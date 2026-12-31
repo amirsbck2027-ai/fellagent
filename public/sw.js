@@ -1,9 +1,9 @@
 // Shows notifications, and opens the app even with no signal. Never keeps anything from /api.
-const KEEP = "fella-1";
+const KEEP = "fella-3";
 addEventListener("install", (e) => { skipWaiting(); e.waitUntil(caches.open(KEEP).then((c) => c.addAll(["/", "/is.woff2", "/icon.svg"]))); });
 addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== KEEP).map((x) => caches.delete(x)))).then(() => clients.claim())));
 addEventListener("fetch", (e) => {
-  const u = new URL(e.request.url); if (e.request.method !== "GET" || u.origin !== location.origin || u.pathname.startsWith("/api/") || u.pathname.startsWith("/r/")) return;
+  const u = new URL(e.request.url); if (e.request.method !== "GET" || u.origin !== location.origin || u.pathname.startsWith("/api/") || /^\/[rcb]\//.test(u.pathname)) return;
   if (e.request.mode === "navigate") return e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const c = r.clone(); caches.open(KEEP).then((k) => k.put("/", c)); } return r; }).catch(() => caches.match("/")));
   if (u.pathname.startsWith("/assets/") || /^\/(is\.woff2|icon\.svg)$/.test(u.pathname)) e.respondWith(caches.match(e.request).then((h) => h || fetch(e.request).then((r) => { if (r.ok) { const c = r.clone(); caches.open(KEEP).then((k) => k.put(e.request, c)); } return r; })));
 });

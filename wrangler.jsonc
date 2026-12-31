@@ -7,7 +7,7 @@
   "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
   "preview_urls": false,
-  "assets": { "directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/r/*"] },
+  "assets": { "directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/r/*", "/b/*"] },
   "d1_databases": [{ "binding": "DB", "database_name": "fella", "database_id": "6b379bf7-3230-410b-8530-2e744aaeec76" }],
   // Fella's own computer: keeps files, drives the browser, and carries on when the phone is put away.
   "durable_objects": { "bindings": [{ "name": "AGENT", "class_name": "Agent" }] },
@@ -16,7 +16,8 @@
   "ai": { "binding": "AI" },
   "ratelimits": [
     { "name": "LIMIT_IN", "namespace_id": "7101", "simple": { "limit": 60, "period": 60 } },
-    { "name": "LIMIT_LOGIN", "namespace_id": "7102", "simple": { "limit": 6, "period": 60 } }
+    { "name": "LIMIT_LOGIN", "namespace_id": "7102", "simple": { "limit": 6, "period": 60 } },
+    { "name": "LIMIT_ASK", "namespace_id": "7103", "simple": { "limit": 40, "period": 60 } }
   ],
   // One trigger does everything. Workers Free allows five for the whole account.
   "triggers": { "crons": ["* * * * *"] },

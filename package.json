@@ -10,10 +10,15 @@
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^6.0.1",
+    "@mtcute/core": "^0.32.9",
+    "@mtcute/wasm": "^0.32.9",
+    "@mtcute/web": "^0.32.9",
     "lucide-preact": "^1.97.0",
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
+    "jsqr": "^1.4.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
