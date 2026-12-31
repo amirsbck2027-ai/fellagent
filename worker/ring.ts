@@ -62,7 +62,7 @@ export async function phone(env: Env, _store: unknown, b: any): Promise<object> 
       const to = (await owner(env)).ring; if (!to || a.code) return { rang: false }; const had = await meta(env, "telecalls"), since = had ? JSON.parse(had) : null, r = await t.rangMe(a, to, since, `I saw your call. I can't talk inside Telegram, so tap here and we talk: ${env.APP_URL ?? ""}/talk`, w);
       if (JSON.stringify(r.since) !== had) await setMeta(env, "telecalls", JSON.stringify(r.since)); if (r.account.to?.n !== a.to?.n) await setMeta(env, "tele", await lockUp(env, "tele", r.account)); return { rang: r.rang };
     }
-    if (b.do === "ring") { const to = (await owner(env)).ring; if (!to) throw new t.Say("Add your own number first."); const r = await t.ringOn(a, to, String(b.say ?? "").slice(0, 400), w).catch(async (e) => { await setMeta(env, "lastring", t.plainly(e)); throw e; }); await setMeta(env, "lastring", r.how); await put(env, r.account, "ok"); return { how: r.how }; }
+    if (b.do === "ring") { const to = (await owner(env)).ring; if (!to) throw new t.Say("Add your own number first."); const r = await t.ringOn(a, to, String(b.say ?? "").slice(0, 400), w).catch(async (e) => { await setMeta(env, "lastring", String(e?.text ?? e?.message ?? e).slice(0, 120)); throw e; }); await setMeta(env, "lastring", r.how); await put(env, r.account, "ok"); return { how: r.how }; }
     throw new t.Say("I don't know how to do that.");
   } catch (e) { console.error("tele", b.do, String((e as any)?.text ?? (e as Error)?.message ?? e).slice(0, 160)); if (a && !a.code && t.lost(e)) await setMeta(env, "teleview", JSON.stringify({ step: "lost", phone: a.phone.slice(-4), at: Date.now() })); throw new Error(t.plainly(e)); }
 }
