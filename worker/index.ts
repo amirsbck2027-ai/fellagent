@@ -3,7 +3,8 @@ import { chat, draft, explain, quick, Stop } from "./ai";
 import { agent, all, DAY, dayStart, DEFAULTS, HOUR, intl, local, one, owner, prepare, run, safeUrl, setMeta, settings, short, tell, Told, token, type Env, type Settings, type Site } from "./db";
 import { FAR_MONTH, farKey, farSpent } from "./far";
 import { hear, hello, speak, spent, VOICES } from "./voice";
-import { fault, own } from "./own";
+import { fault, linked, own } from "./own";
+import { join, waiting } from "./waitlist";
 import { called, canCall, phoneOwner, seen, twilio } from "./calls";
 import { billPage, billsOf, clientApi, leads, makeBill, money, paid, paidClient, preview, request, setLead, setRequest } from "./clients";
 import { formList, plan } from "./forms";
@@ -85,6 +86,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
   }
   if (m !== "GET" && (req.headers.get("origin") !== url.origin || !req.headers.get("content-type")?.startsWith("application/json"))) return bad("Open this from the app.", 403);
   const b: any = m === "GET" ? {} : await req.json().catch(() => ({})), me = await signedIn(req, env);
+  if (a === "waitlist" && id === "join" && m === "POST") { if (env.LIMIT_LOGIN && !(await env.LIMIT_LOGIN.limit({ key: `wait ${req.headers.get("cf-connecting-ip") ?? "x"}` })).success) return bad("Too many tries. Wait a minute.", 429); const why = await join(env, b, later); return why ? bad(why) : ok(); }
   if (a === "scan" && m === "POST") { // The sign-in picture on a borrowed screen. The code runs out, and only the account the owner named is accepted.
     const ip = req.headers.get("cf-connecting-ip") ?? "x"; if (env.LIMIT_IN && !(await env.LIMIT_IN.limit({ key: `scan ${ip}` })).success) return bad("Too many tries. Wait a minute.", 429); if (!env.AGENT || !/^[A-Za-z2-9]{6}$/.test(id ?? "")) return bad("That code isn't right.", 404);
     const r = await tell(env, "/tele", { do: "scan", code: id, start: !!b.start }); if (r.scan === "gone") { if (env.LIMIT_LOGIN && !(await env.LIMIT_LOGIN.limit({ key: `scan ${ip}` })).success) return bad("Too many tries. Wait a minute.", 429); return bad("That code has run out. Fella shows a new one on your phone.", 404); } return ok(r);
@@ -102,6 +104,9 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET passkey": return ok({ challenge: await challenge(env) });
     case "POST passkey": try { await addPasskey(env, req, b); return ok(); } catch { return bad("That didn't work. Try again."); }
     case "GET home": return ok(await home(env));
+    case "GET waitlist": return ok({ list: await waiting(env) });
+    case "POST waitlist": await run(env, sub === "delete" ? "delete from waitlist where id = ?" : "update waitlist set told_at = ? where id = ?", ...(sub === "delete" ? [+id] : [b.told ? Date.now() : 0, +id])); return ok();
+    case "GET links": { const s = await one<Site>(env, "select * from sites where id = ?", id); return s ? ok({ links: await linked(env, s) }) : bad("That site is gone.", 404); }
     case "GET site": { const s = await site(env, id); if (!s) return bad("That site is gone.", 404); if (sub === "connect") { const x = await one<Site>(env, "select id, secret, pubkey, private, beat_at, heard_at from sites where id = ?", id); return ok({ ...x, origin: url.origin }); } return ok(s); }
     case "POST site": {
       if (!id) { const o = siteFields(b); if (typeof o === "string") return bad(o); if (!o.name || !o.url) return bad("A name and an address are needed."); const n = `${slug(o.name)}-${token(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`; await run(env, "insert into sites (id, name, url, secret, pubkey, created_at) values (?, ?, ?, ?, ?, ?)", n, o.name, o.url, token(32), token(12), Date.now()); await patch(env, "sites", n, o); const s = await one<Site>(env, "select * from sites where id = ?", n); later(settings(env).then((x) => check(env, s!, x.tz))); await queue(env, n, "look"); return ok({ id: n }); }

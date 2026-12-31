@@ -25,7 +25,7 @@ async function mine(env: Env, t: typeof import("./tele"), w: Where, a: Account, 
   const got = intl(a.phone); if (got && got === intl((await owner(env)).ring)) { await t.leave(a, w); throw new t.Say("That was your own account. In Telegram, switch to the other account, the one that rings you, and scan again."); }
   if (want && got !== intl(want)) { await t.leave(a, w); throw new t.Say(`That was a different account. In Telegram, switch to the one ending ${want.slice(-4)} and scan again.`); }
 }
-export const forgetTele = (env: Env) => run(env, "delete from meta where k in ('tele', 'teleview', 'scanlink')");
+export const forgetTele = (env: Env) => run(env, "delete from meta where k in ('tele', 'teleview', 'scanlink', 'telecalls')");
 async function where(env: Env): Promise<Where> { if (env.TELE) return env.TELE as Where; return { wasm: ((await import("@mtcute/wasm/mtcute-simd.wasm")) as any).default }; }
 export async function phone(env: Env, _store: unknown, b: any): Promise<object> {
   const t = await import("./tele"), box = await meta(env, "tele"), a = box ? await lookIn<Account>(env, "tele", box) : null, w = await where(env);
@@ -57,6 +57,10 @@ export async function phone(env: Env, _store: unknown, b: any): Promise<object> 
     }
     if (!a) throw new t.Say("Connect the Telegram account first.");
     if (b.do === "code") { const code = String(b.code ?? "").replace(/\D/g, ""), pass = String(b.password ?? ""); if (!code && !pass) throw new t.Say("Type the code Telegram sent."); if (!pass && !a.code) throw new t.Say("Ask Telegram for a code first."); const r = await t.finish(a, code, pass, w); if (!r.needs) try { await mine(env, t, w, r.account, a.phone); } catch (e) { await put(env, { ...a, session: "", code: undefined }, "code"); throw e; } await put(env, r.account, r.needs ?? "ok"); return { step: r.needs ?? "ok" }; }
+    if (b.do === "heard") {
+      const to = (await owner(env)).ring; if (!to || a.code) return { rang: false }; const had = await meta(env, "telecalls"), since = had ? JSON.parse(had) : null, r = await t.rangMe(a, to, since, `I saw your call. I can't talk inside Telegram, so tap here and we talk: ${env.APP_URL ?? ""}/talk`, w);
+      if (JSON.stringify(r.since) !== had) await setMeta(env, "telecalls", JSON.stringify(r.since)); if (r.account.to?.n !== a.to?.n) await setMeta(env, "tele", await lockUp(env, "tele", r.account)); return { rang: r.rang };
+    }
     if (b.do === "ring") { const to = (await owner(env)).ring; if (!to) throw new t.Say("Add your own number first."); const r = await t.ringOn(a, to, String(b.say ?? "").slice(0, 400), w); await put(env, r.account, "ok"); return { how: r.how }; }
     throw new t.Say("I don't know how to do that.");
   } catch (e) { console.error("tele", b.do, String((e as any)?.text ?? (e as Error)?.message ?? e).slice(0, 160)); if (a && !a.code && t.lost(e)) await setMeta(env, "teleview", JSON.stringify({ step: "lost", phone: a.phone.slice(-4), at: Date.now() })); throw new Error(t.plainly(e)); }

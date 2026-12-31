@@ -207,3 +207,11 @@ p.how { display: block; } .sec + .btn, section + .btn { margin-top: 14px; }
 .scanp { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px 20px; text-align: center; } .scanp > .mu { max-width: 34ch; } .scanp form { width: min(100%, 320px); margin-top: 14px; text-align: left; } .scanp .scanq { width: min(78vw, 58vh, 380px); margin: 20px auto 0; }
 @media (prefers-reduced-motion: reduce) { .scanw i { animation: none; } }
 .tx.line { display: block; min-height: 44px; } .steps > li { border: 0; } .scanp h1 { font-weight: 650; letter-spacing: -.03em; } .field + .btn, .scanp form .btn, .how + .btn { margin-top: 14px; }
+.join input { margin-bottom: 10px; } .join .trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; } .hello .join .tiny { font-size: 14px; line-height: 19px; margin: 12px 0 0; text-align: center; color: rgb(255 255 255 / .82); } .wl { margin-bottom: 14px; } .row .ib { flex: none; }
+.fixit { background: var(--fill); border-radius: 24px; padding: 20px; margin-top: 16px; } .fixit ol { margin: 10px 0 18px; padding-left: 20px; display: grid; gap: 7px; } 
+@media (max-height: 720px) { .hello.wait h1 { font-size: 34px; line-height: 35px; } .hello.wait .in > form > p:not(.err):not(.tiny) { font-size: 16px; line-height: 22px; margin-bottom: 16px; } }
+@media (max-width: 899px) { .hello.wait:has(.join) .perch { top: 8px; left: 72%; scale: .72; } .hello.wait .in > form > p:not(.err):not(.tiny) { font-size: 17px; line-height: 23px; margin-bottom: 18px; } .hello.wait h1 { font-size: 36px; line-height: 38px; letter-spacing: -1.3px; } }
+@media (max-width: 899px) and (max-height: 640px) { .hello.wait:has(.join) .perch { display: none; } } html.keys .hello.wait { justify-content: flex-start; padding-top: 14px; }
+.hello.wait { justify-content: flex-start; } .hello.wait .in { margin-top: auto; } @media (min-width: 900px) { .hello.wait .in { margin-top: auto; } }
+@media (max-width: 899px) and (min-height: 760px) { .hello.wait:has(.join) .perch { top: 12%; left: 50%; scale: 1.15; } }
+@media (max-width: 899px) and (max-height: 640px) { .hello.wait .brand { position: static; margin-bottom: 12px; } .hello.wait h1 { font-size: 30px; line-height: 32px; } .hello.wait { padding-top: 14px; } }

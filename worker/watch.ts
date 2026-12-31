@@ -1,5 +1,6 @@
 /** The part that never sleeps. Runs every minute from one cron trigger, in plain code. */
-import { own } from "./own";
+import { own, runs } from "./own";
+import { answer } from "./calls";
 import { tell, agent, ago, all, DAY, local, meta, MIN, one, run, setMeta, settings, type Env, type Site } from "./db";
 import { oldVoice } from "./voice";
 import { chase, chasing } from "./calls";
@@ -50,8 +51,8 @@ export async function check(env: Env, site: Site, tz: string, now = Date.now(), 
 
 const vercel = (env: Env, path: string, site: Site, init?: RequestInit) => fetch(`https://api.vercel.com${path}${site.vercel_team ? `${path.includes("?") ? "&" : "?"}teamId=${encodeURIComponent(site.vercel_team)}` : ""}`, { ...init, headers: { authorization: `Bearer ${env.VERCEL_TOKEN}`, "content-type": "application/json" }, signal: AbortSignal.timeout(10000) });
 export async function deploys(env: Env, site: Site, limit = 10): Promise<any[]> { const r = await vercel(env, `/v6/deployments?projectId=${encodeURIComponent(site.vercel_project)}&target=production&limit=${limit}`, site); if (!r.ok) throw new Error(`Vercel answered ${r.status}`); return ((await r.json()) as any).deployments ?? []; }
-async function watchDeploy(env: Env, site: Site, now: number) {
-  const [d] = await deploys(env, site, 1); if (!d) return; const state = String(d.state ?? d.readyState); if (d.uid === site.deploy_id && state === site.deploy_state) return;
+async function watchDeploy(env: Env, site: Site, now: number, from: (env: Env, site: Site) => Promise<any> = async () => (await deploys(env, site, 1))[0]) {
+  const d = await from(env, site); if (!d) return; const state = String(d.state ?? d.readyState); if (d.uid === site.deploy_id && state === site.deploy_state) return;
   await run(env, "update sites set deploy_id = ?, deploy_state = ?, deploy_at = ? where id = ?", d.uid, state, d.created, site.id);
   const what = String(d.meta?.githubCommitMessage ?? "").split("\n")[0].slice(0, 120), put = (title: string, level: string, issue: number | null) => run(env, "insert into events (site_id, kind, level, title, body, link, at, issue_id, read) values (?, 'deploy', ?, ?, ?, ?, ?, ?, 1)", site.id, level, title, what, d.inspectorUrl ?? "", now, issue);
   if (state === "ERROR") {
@@ -112,7 +113,7 @@ async function routines(env: Env, t: { day: string; hour: number }, now: number)
 /** Once per version, tries the browser on this account and notes how it went, so Settings can say so. */
 const TRY = "2";
 /** Once after an update, so a missing key or a broken link shows here before it shows to the owner. */
-async function checkup(env: Env) { if ((await meta(env, "checkup")).startsWith("5|")) return; await setMeta(env, "checkup", "5|trying"); await setMeta(env, "checkup", `5|${await tell(env, "/links").then((r) => r.text, (e) => `failed: ${e.message}`)}`); }
+async function checkup(env: Env) { if ((await meta(env, "checkup")).startsWith("6|")) return; await setMeta(env, "checkup", "6|trying"); await setMeta(env, "checkup", `6|${await tell(env, "/links").then((r) => r.text, (e) => `failed: ${e.message}`)}`); }
 async function tryVoice(env: Env) { const had = await meta(env, "voiceok"); if (had.startsWith("4b|")) return; await setMeta(env, "voiceok", "4b|trying"); await setMeta(env, "voiceok", `4b|${await tell(env, "/voice").then((r) => r.text, (e) => `failed: ${e.message}`)}`); }
 async function tryBrowser(env: Env) { const had = (await one<{ v: string }>(env, "select v from meta where k = 'browser'"))?.v ?? ""; if (had.startsWith(`${TRY}|`)) return; await run(env, "insert or replace into meta (k, v) values ('browser', ?)", `${TRY}|trying`); const text = await tell(env, "/check").then((r) => r.text, (e) => `failed: ${e.message}`); await run(env, "insert or replace into meta (k, v) values ('browser', ?)", `${TRY}|${text}`); }
 /** Everything that happens in one minute. Each part fails on its own, so one bad site can't stop the rest. */
@@ -123,9 +124,11 @@ export async function minute(env: Env, now = Date.now()) {
   const due = await all<Site>(env, "select * from sites where last_at = 0 or fails = 1 or last_at <= ? - every * 60000 + 20000 order by last_at limit 12", now);
   await Promise.all(due.map((x) => safe(`check ${x.id}`, () => check(env, x, s.tz, now))));
   if (env.VERCEL_TOKEN && m % 3 === 0) for (const x of await all<Site>(env, "select * from sites where vercel_project <> '' order by id limit 6 offset ?", (Math.floor(m / 3) * 6) % Math.max(6, Math.ceil((await one<{ n: number }>(env, "select count(*) n from sites where vercel_project <> ''"))!.n / 6) * 6))) await safe(`deploy ${x.id}`, () => watchDeploy(env, x, now));
+  if (env.CODE_TOKEN && m % 5 === 4) for (const x of await all<Site>(env, "select * from sites where vercel_project = '' and repo <> '' order by id limit 5")) await safe(`deploy ${x.id}`, () => watchDeploy(env, x, now, runs));
   if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
   if (m % 5 === 0) await safe("silence", () => silence(env, now));
   if (env.AGENT) await safe("routines", () => routines(env, t, now)); if (env.AGENT && m % 5 === 1) await safe("browser", () => tryBrowser(env)); if (env.AGENT && m % 5 === 3) await safe("checkup", () => checkup(env)); await safe("own", async () => { const s = await own(env); if (s) await run(env, "update sites set heard_at = ? where id = ?", now, s.id); }); if (env.AGENT && env.AI && m % 5 === 2) await safe("voice", () => tryVoice(env));
+  await safe("answer", () => answer(env, now));
   await safe("flush", () => flush(env, now));
   if (s.summary && t.hour === s.summaryHour && t.minute < 10 && !(await one(env, "select 1 from summaries where day = ?", t.day))) await safe("summary", () => summary(env, t.day, now));
   if (t.hour === 10 && t.minute === 0) await safe("renewals", () => renewals(env, t.day, now));

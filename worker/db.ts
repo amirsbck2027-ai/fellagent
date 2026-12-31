@@ -61,6 +61,8 @@ const LATER = [
   `create table if not exists logins (id text primary key, site_id text not null, role text not null, box text not null, url text not null default '', safe integer not null default 0, made integer not null default 0, state text not null default 'new', at integer not null, used_at integer not null default 0)`,
   `create table if not exists calls (id text primary key, issue_id integer, say text not null, tries integer not null default 0, state text not null default 'waiting', next_at integer not null, at integer not null)`,
   `create table if not exists routines (id integer primary key, say text not null, hour integer not null, days text not null default '', active integer not null default 1, last_day text not null default '')`,
+  // Version 5: people who want to try the app.
+  `create table if not exists waitlist (id integer primary key, name text not null, email text not null unique, site text not null default '', at integer not null, told_at integer not null default 0)`,
   // Version 4: the longer browser.
   `alter table usage add column far integer not null default 0`,
   // Version 3: pictures, visitors, requests from clients, bills, leads and the nightly form test.
@@ -79,7 +81,7 @@ const LATER = [
   `create table if not exists leads (id text primary key, name text not null, who text not null default '', phone text not null default '', note text not null default '', stage text not null default 'ask', at integer not null, next_at integer not null default 0)`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "4";
+const VERSION = "5";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

@@ -1,5 +1,5 @@
 /** Rings the owner's phone when something really can't wait, and keeps reminding until they have seen it. */
-import { all, hmac, isQuiet, local, MIN, one, owner, plural, run, same, setMeta, settings, short, tell, token, type Env } from "./db";
+import { all, hmac, isQuiet, local, meta, MIN, one, owner, plural, run, same, setMeta, settings, short, tell, token, type Env } from "./db";
 import { teleView } from "./ring";
 import { send } from "./push";
 import { spoken } from "./voice";
@@ -13,6 +13,12 @@ export type Rang = "picked" | "declined" | "missed" | "offline" | "limit" | "pla
 /** Rings the owner whichever way is set up. Picking up means they know. */
 export async function phoneOwner(env: Env, id: string, say: string, now = Date.now(), issue = 0): Promise<Rang> {
   if (twilio(env)) { await ring(env, id, say); return "placed"; } if (!(await mayRing(env, now))) return "limit"; return (await tell(env, "/tele", { do: "ring", say: `${say}\nTap to talk to me: ${env.APP_URL ?? ""}/talk${issue ? `?about=${issue}` : ""}` })).how;
+}
+/** The owner rang him on Telegram. He can't speak there, so he answers with the way to talk, in Telegram and as a notification. */
+export async function answer(env: Env, now = Date.now()) {
+  if (!env.AGENT || (await teleView(env))?.step !== "ok" || Number(await meta(env, "telerest")) > now) return;
+  try { if ((await tell(env, "/tele", { do: "heard" })).rang) await send(env, { title: "I saw your call", body: "Tap to talk to me.", url: "/talk", tag: "talk" }, true); }
+  catch (e) { await setMeta(env, "telerest", String(now + 15 * MIN)); throw e; }
 }
 const xml = (s: string) => s.replace(/&/g, "and").replace(/[<>"']/g, " ");
 const sign = (env: Env, id: string) => hmac(env.TWILIO_TOKEN!, `call|${id}`).then((x) => x.slice(0, 32));

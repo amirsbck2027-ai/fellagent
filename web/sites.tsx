@@ -1,6 +1,6 @@
 /** Every site as a picture, and everything about one of them. */
 import { useEffect, useState } from "preact/hooks";
-import { ArrowUpRight, BellOff, Check, Database, Eye, Globe, KeyRound, PanelsTopLeft, Pencil, Plug, Plus, RotateCcw, RotateCw, Server, SquareArrowOutUpRight } from "lucide-preact";
+import { ArrowUpRight, BellOff, Check, Database, Eye, GitBranch, Globe, HeartPulse, KeyRound, PanelsTopLeft, Pencil, Plug, Plus, Radio, Rocket, RotateCcw, RotateCw, Server, SquareArrowOutUpRight } from "lucide-preact";
 import { Act, ago, api, Btn, Compare, copy, Count, date, Empty, Facts, Fav, Field, go, host, IB, link, Page, Row, Section, secs, Seg, Shot, shotSrc, sure, toast, Toggle, useLoad, Wait, when, since } from "./kit";
 import { EventRow, light, SAY, plain } from "./news";
 import { Beat } from "./home";
@@ -70,15 +70,22 @@ export function SiteEdit({ id }: { id: string }) {
     <div style={{ marginTop: 36 }}><Btn kind="danger" onClick={async () => { if (await sure({ title: `Remove ${d.site.name}?`, body: "Its history, messages and problems are deleted here. The website itself isn't touched.", yes: "Remove it", danger: true })) { await api(`site/${id}/delete`, {}); go("/", true); toast("Removed"); } }}>Remove this site</Btn></div>
   </Page>;
 }
+/** Everything he can reach for this site, and the one thing to do where he can't. */
+const LINK: Record<string, any> = { up: HeartPulse, says: Radio, code: GitBranch, new: Rocket };
+function Linked({ id }: { id: string }) {
+  const { d, err, load } = useLoad(`links/${id}`), l: any[] = d?.links ?? [], bad = l.find((x) => x.fix === "token"); if (!d) return <Wait err={err} />;
+  return <Section title={l.every((x) => x.ok) ? "All linked" : `${l.filter((x) => x.ok).length} of ${l.length} linked`}><div class="list">{l.map((x) => <Row key={x.k} icon={LINK[x.k]} title={x.title} sub={x.say} tone={x.ok ? "good" : ""} to={x.fix === "edit" ? `/site/${id}/edit` : undefined} right={x.ok ? <Check class="paid" size={22} aria-label="Linked" /> : <span class="due">{x.fix === "edit" ? "Add" : "Fix"}</span>} />)}</div>
+    {bad && <div class="fixit"><b>Let me into the code</b><ol><li>Open your GitHub keys and tap the one you made for me</li><li>Tap Edit, then add this site's repository under Repository access</li><li>Tap Update</li></ol><div class="two"><a class="btn" href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Open GitHub</a><Btn kind="ghost" onClick={load}>Check again</Btn></div></div>}</Section>;
+}
 export function Connect({ id }: { id: string }) {
-  const { d, err, load } = useLoad(`site/${id}/connect`, 10000), [how, set] = useState<"web" | "db" | "server" | "">(""); if (!d) return <Page title="Connect"><Wait err={err} /></Page>;
+  const { d, err, load } = useLoad(`site/${id}/connect`, 10000), [how, set] = useState<"web" | "db" | "server" | "">(""), [more, setMore] = useState(false); if (!d) return <Page title="Connect"><Wait err={err} /></Page>;
   const url = `${d.origin}/api/in/${d.id}`, k = how || (d.private ? "db" : "web"), web = `<script src="${d.origin}/fella.js" data-site="${d.id}" data-key="${d.pubkey}" defer></script>`, sql = `select fella.connect('${url}', '${d.secret}');`, env = `FELLA_URL=${url}\nFELLA_SECRET=${d.secret}`, repo = "https://github.com/amirsbck2027-ai/fellagent/blob/HEAD/connectors/";
   const Code = ({ t }: { t: string }) => <><pre class="code">{t}</pre><Btn kind="ghost" onClick={() => copy(t)}>Copy</Btn></>;
   return <Page title="Connect"><div class={`ear ${d.heard_at ? "ok" : ""}`}><Fella size={104} feel={d.heard_at ? "happy" : "listen"} /><b>{d.heard_at ? "I can hear it" : "Listening"}</b><small>{d.heard_at ? `Last heard ${since(d.heard_at)}` : "I'll tell you the moment the site speaks"}</small>{!d.heard_at && <i /> }</div>
-    <div class="how">{([["web", "Website", Globe], ["db", "Supabase", Database], ["server", "Server", Server]] as const).map(([v, l, I]) => <button key={v} class={k === v ? "on" : ""} aria-pressed={k === v} onClick={() => set(v)}><I size={26} strokeWidth={1.7} />{l}</button>)}</div>
+    <Linked id={d.id} />{d.heard_at && !more ? <button class="tx" onClick={() => setMore(true)}>Show the setup steps</button> : <><div class="how">{([["web", "Website", Globe], ["db", "Supabase", Database], ["server", "Server", Server]] as const).map(([v, l, I]) => <button key={v} class={k === v ? "on" : ""} aria-pressed={k === v} onClick={() => set(v)}><I size={26} strokeWidth={1.7} />{l}</button>)}</div>
     {k === "web" ? d.private ? <Empty title="Not for this site" body="It holds personal details, so signals have to be signed. Use Supabase or Server." /> : <Section title="Paste this before </body>"><Code t={web} /><p class="mu" style={{ marginTop: 20 }}>Errors report themselves from then on. To get messages too, add <b>data-fella="message"</b> to the contact form. For sign-ups, call <b>fella("signup")</b> when someone joins.</p></Section>
     : k === "db" ? <><Section title="1. Add the counter"><p class="mu">Run this file once in the site's SQL editor. It only counts new rows and changes none of your tables.</p><div style={{ marginTop: 14 }}><a class="btn ghost" href={`${repo}supabase.sql`} target="_blank" rel="noopener">Open supabase.sql</a></div></Section><Section title="2. Link it"><Code t={sql} /></Section></>
     : <><Section title="1. Add the helper"><p class="mu">Copy this file into the site's project, then call it when something happens.</p><div style={{ marginTop: 14 }}><a class="btn ghost" href={`${repo}server.js`} target="_blank" rel="noopener">Open server.js</a></div></Section><Section title="2. Set these on the server"><Code t={env} /></Section></>}
-    <Section title="New keys"><p class="mu" style={{ marginBottom: 14 }}>If a key got out, make new ones. The site stops reporting until you put them in.</p><Btn kind="danger" onClick={async () => { if (await sure({ title: "Make new keys?", body: "The old ones stop working straight away.", yes: "Make new keys", danger: true })) { await api(`site/${id}/rotate`, {}); await load(); toast("New keys ready"); } }}>Make new keys</Btn></Section>
+    <Section title="New keys"><p class="mu" style={{ marginBottom: 14 }}>If a key got out, make new ones. The site stops reporting until you put them in.</p><Btn kind="danger" onClick={async () => { if (await sure({ title: "Make new keys?", body: "The old ones stop working straight away.", yes: "Make new keys", danger: true })) { await api(`site/${id}/rotate`, {}); await load(); toast("New keys ready"); } }}>Make new keys</Btn></Section></>}
   </Page>;
 }

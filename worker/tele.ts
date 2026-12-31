@@ -1,6 +1,6 @@
 /**
  * Fella's own Telegram account. Bots can't place calls, so this signs in as a normal account the owner made for him and rings the owner's own number.
- * It rings one person only, a few times a day at most, and never reads chats.
+ * It rings one person only, a few times a day at most. It looks at its own call list to see if the owner rang, and never reads chats.
  */
 import { BaseTelegramClient } from "@mtcute/core/client.js";
 import { MemoryStorage, type tl } from "@mtcute/core";
@@ -71,6 +71,15 @@ export async function ringOn(a: Account, to: string, text: string, w: Where, sec
     if ((how as string) !== "declined") await c.call({ _: "phone.discardCall", peer: { _: "inputPhoneCall", id: call!.id, accessHash: call!.accessHash }, duration: 0, reason: { _: (how as string) === "picked" ? "phoneCallDiscardReasonHangup" : "phoneCallDiscardReasonMissed" }, connectionId: Long.ZERO }).catch(() => {});
     return (how || (rings ? "missed" : "offline")) as Rang;
   }, (secs + 40) * 1000); return { how: v, account: { ...a, session, to: who } };
+}
+/** Did the owner ring this account? `since` is where the last look ended. The call list is only asked for when something new happened on the account. */
+export async function rangMe(a: Account, to: string, since: { pts: number; id: number } | null, text: string, w: Where): Promise<{ rang: boolean; since: { pts: number; id: number }; account: Account }> {
+  let who = a.to; const { v } = await using(a, w, async (c) => {
+    const pts = Number((await c.call({ _: "updates.getState" })).pts); if (since && since.pts === pts) return { rang: false, since }; who = await find(c, a, intl(to)); const Long = (await import("long")).default;
+    const r: any = await c.call({ _: "messages.search", peer: { _: "inputPeerEmpty" }, q: "", filter: { _: "inputMessagesFilterPhoneCalls" }, minDate: 0, maxDate: 0, offsetId: 0, addOffset: 0, limit: 10, maxId: 0, minId: 0, hash: Long.ZERO }), l: any[] = (r.messages ?? []).filter((m: any) => m._ === "messageService" && m.action?._ === "messageActionPhoneCall"), id = Math.max(since?.id ?? 0, ...l.map((m) => m.id));
+    const rang = !!since && l.some((m) => m.id > since.id && !m.out && Number(m.peerId?.userId) === Number(who!.id) && m.date > Date.now() / 1000 - 900);
+    if (rang) await c.call({ _: "messages.sendMessage", peer: { _: "inputPeerUser", userId: who.id, accessHash: Long.fromString(who.key) }, message: text, randomId: Long.fromBits(crypto.getRandomValues(new Int32Array(1))[0], crypto.getRandomValues(new Int32Array(1))[0]) }); return { rang, since: { pts, id } };
+  }, 25000); return { ...v, account: { ...a, to: who } };
 }
 /** Signs this account out everywhere Fella used it. */
 export const leave = (a: Account, w: Where) => using(a, w, (c) => c.call({ _: "auth.logOut" }), 15000).catch(() => {});
