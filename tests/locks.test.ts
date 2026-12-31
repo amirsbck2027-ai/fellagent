@@ -34,10 +34,10 @@ describe("the deploy file", () => {
 });
 
 /** The real script, with a pretend wrangler and a pretend internet. */
-function golive(answers: { now: string; back?: string; deploy?: number; before?: string; rollback?: number }) {
+function golive(answers: { now: string; tried?: string; back?: string; deploy?: number; before?: string; rollback?: number }) {
   const d = mkdtempSync(join(tmpdir(), "live-")), log = join(d, "log"), sh = (n: string, t: string) => { writeFileSync(join(d, n), `#!/usr/bin/env bash\n${t}`); chmodSync(join(d, n), 0o755); }; writeFileSync(log, "");
-  sh("npx", `shift; echo "$1 $2 $3" >> ${log}\ncase "$1" in deployments) echo '${answers.before ?? '{"versions":[{"version_id":"old-1","percentage":100}]}'}';; deploy) exit ${answers.deploy ?? 0};; rollback) touch ${d}/back; exit ${answers.rollback ?? 0};; esac`);
-  sh("curl", `u="\${@: -1}"; case "$u" in */api/me) echo '{"ready":true}';; *) if [ -f ${d}/back ]; then echo '${answers.back ?? '{"ok":true}'}'; else echo '${answers.now}'; fi;; esac`);
+  sh("npx", `shift; echo "$1 $2 $3" >> ${log}\ncase "$1" in deployments) if [ -f ${d}/new ]; then echo '{"versions":[{"version_id":"new-1","percentage":100}]}'; exit; fi; echo '${answers.before ?? '{"versions":[{"version_id":"old-1","percentage":100}]}'}';; deploy) touch ${d}/new; exit ${answers.deploy ?? 0};; rollback) touch ${d}/back; exit ${answers.rollback ?? 0};; esac`);
+  sh("curl", `u="\${@: -1}"; case "$u" in */api/me) echo '{"ready":true}';; */api/tried) echo '${answers.tried ?? '{"v":"new-1","ok":true}'}';; *) if [ -f ${d}/back ]; then echo '${answers.back ?? '{"ok":true}'}'; else echo '${answers.now}'; fi;; esac`);
   const r = spawnSync("bash", [".github/live.sh", "keys.json"], { env: { ...process.env, PATH: `${d}:${process.env.PATH}`, PAUSE: "0", TRIES: "6" }, encoding: "utf8" }); return { code: r.status, out: r.stdout, did: readFileSync(log, "utf8") };
 }
 describe("going live", () => {
@@ -46,6 +46,7 @@ describe("going live", () => {
   it("says so when going back didn't help, failed, or wasn't possible", () => {
     expect(golive({ now: "", back: "" }).out).toMatch(/still doesn't answer well/); expect(golive({ now: "", rollback: 1 }).out).toMatch(/going back failed/); const r = golive({ now: "", before: "nothing" }); expect(r.did).not.toMatch(/rollback/); expect(r.code).toBe(1);
   });
+  it("goes back when the first minute goes badly, when it never comes, and doesn't take the old version's word for it", () => { for (const tried of ['{"v":"new-1","ok":false}', '{"v":"new-1","ok":null}', '{"v":"old-1","ok":true}', ""]) { const r = golive({ now: '{"ok":true}', tried }); expect(r.code, tried).toBe(1); expect(r.did).toMatch(/rollback old-1 -y/); } });
   it("a deploy that never happened changes nothing", () => { const r = golive({ now: "", deploy: 1 }); expect(r.code).toBe(1); expect(r.did).not.toMatch(/rollback/); });
 });
 

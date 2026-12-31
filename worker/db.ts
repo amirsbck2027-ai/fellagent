@@ -11,6 +11,7 @@ export interface Env {
   /** Tests point this at a real Chrome. */
   CDP?: () => Promise<{ ws: any; close(): Promise<unknown> }>;
   LIMIT_ASK?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  /** Starts the second task, which works on Fella's own code and nothing else. */ CLAUDE_UP_URL?: string; CLAUDE_UP_TOKEN?: string; /** Which version is running. */ VERSION?: { id: string };
   CODE_TOKEN?: string; TWILIO_SID?: string; TWILIO_TOKEN?: string; TWILIO_FROM?: string; CALL_TO?: string;
   /** The app keys from my.telegram.org and the longer browser. Both can be typed in Settings instead. */
   TELEGRAM_API_ID?: string; TELEGRAM_API_HASH?: string; KERNEL_API_KEY?: string;
@@ -26,8 +27,8 @@ export type Site = {
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
   pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number; /** Taken down on purpose. */ off: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean; /** Telegram and the Share button. */ reach: boolean; /** Fixes mistakes on a copy before asking. */ heals: boolean; /** Learns jobs by watching the owner do them. */ learns: boolean; /** Looks for ideas at night. */ /** Up to three helpers on a big job. */ team: boolean; /** One goal a night. */ nights: boolean; /** A photo of a shop front. */ snap: boolean; /** The feel of a page the owner likes. */ styles: boolean; /** Mini apps for shops. */ apps: boolean; ideas: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: true, builds: 2, buildNight: false, nightWork: true, reach: true, heals: true, learns: true, ideas: true, team: true, nights: true, snap: true, styles: true, apps: false };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean; /** Telegram and the Share button. */ reach: boolean; /** Fixes mistakes on a copy before asking. */ heals: boolean; /** Learns jobs by watching the owner do them. */ learns: boolean; /** Looks for ideas at night. */ /** Up to three helpers on a big job. */ team: boolean; /** One goal a night. */ nights: boolean; /** A photo of a shop front. */ snap: boolean; /** The feel of a page the owner likes. */ styles: boolean; /** Mini apps for shops. */ apps: boolean; /** He may build new things into himself, one at a time, with a yes before each step. */ upgrades: boolean; ideas: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: true, builds: 2, buildNight: false, nightWork: true, reach: true, heals: true, learns: true, ideas: true, team: true, nights: true, snap: true, styles: true, apps: true, upgrades: false };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -57,6 +58,8 @@ export const SCHEMA = [
 /** Added after the first version went live. Each one is skipped if it is already there. */
 const LATER = [
   // Version 19: mini apps for shops. Only their rules and counts.
+  // Version 20: what he was taught to do himself. "files" says what every file was before and after, so a version can be put back.
+  `create table if not exists upgrades (id integer primary key, ask text not null, title text not null default '', plan text not null default '', state text not null default 'plan', why text not null default '', link text not null default '', saved text not null default '', sha text not null default '', checks text not null default '', files text not null default '', did text not null default '', pics text not null default '', tests text not null default '', pull integer not null default 0, merged text not null default '', back text not null default '', at integer not null, asked_at integer not null default 0, heard_at integer not null default 0, live_at integer not null default 0, done_at integer not null default 0)`,
   `create table if not exists apps (id text primary key, make_id text not null default '', site_id text not null default '', name text not null, kind text not null, rules text not null, look text not null, state text not null default 'draft', token text not null default '', code text not null default '', try_id text not null default '', try_ends integer not null default 0, tried text not null default '', trial text not null default '', counts text not null default '', seen_at integer not null default 0, hits integer not null default 0, hits_day text not null default '', big_day text not null default '', robot integer not null default 0, at integer not null, live_at integer not null default 0)`,
   `create index if not exists apps_try on apps (try_id)`,
   `alter table sites add column repo text not null default ''`, `alter table chats add column files text not null default ''`, `alter table chats add column steps text not null default ''`,
@@ -127,7 +130,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "19";
+const VERSION = "20";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

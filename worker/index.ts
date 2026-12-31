@@ -23,6 +23,8 @@ import { report } from "./report";
 import { answerCard, needYes, settle } from "./locked/cards";
 import { saveSettings } from "./locked/settings";
 import { up } from "./up";
+import { trial, triedView } from "./locked/trial";
+import { needView, upPost, upsView, upView } from "./locked/upgrade";
 import { ideaPost, ideasLine, ideasView, tasteView } from "./ideas";
 import { sentInstead, wayPost, waysView, wayView } from "./ways";
 import { beginFix, fixCard, fixLive, fixPost, fixView } from "./heal";
@@ -139,6 +141,9 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET jobs": { if (!id) return ok(await jobsView(env)); const j = await jobView(env, +id); return j ? ok({ job: j, now: Date.now(), ...(j.night || KINDS[j.kind]?.team ? { more: await nightView(env, j as any) } : {}) }) : bad("That job is gone.", 404); }
     case "POST night": try { return ok(await planNight(env, b)); } catch (e) { return bad((e as Error).message); }
     case "GET shop": { const s = await shopView(env, +id); return s ? ok({ shop: s }) : bad("That shop is gone from my list.", 404); }
+    case "GET upgrades": return ok(id === "needs" ? await needView(env) : await upsView(env));
+    case "GET upgrade": { const u = await upView(env, +id); return u ? ok(u) : bad("That one is gone.", 404); }
+    case "POST upgrade": try { return ok(await upPost(env, +id || 0, sub ?? "", b)); } catch (e) { return bad(short((e as Error).message, 300)); }
     case "GET apps": return ok(await appsView(env, { make: url.searchParams.get("make") ?? "", site: url.searchParams.get("site") ?? "" }));
     case "GET app": { const a = await appView(env, id); return a ? ok(a) : bad("That mini app is gone.", 404); }
     case "POST app": { if (!(await settings(env)).apps) return bad("Mini apps are switched off in Settings."); try { return ok(await appPost(env, id ?? "", sub ?? "", b)); } catch (e) { return bad((e as Error).message); } }
@@ -189,7 +194,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
       const r = await run(env, "insert into chats (role, text, at, files) values ('me', ?, ?, ?)", q, Date.now(), files.length ? JSON.stringify(files) : ""), said = r.meta.last_row_id; if (!files.length && (!env.DEEPSEEK_API_KEY || chip)) { await chat(env, q, { said, chip }); return ok(); } await tell(env, "/run", { q: q || "Have a look at this.", said, files }); return ok({ busy: true });
     }
     case "POST open": if (!env.AGENT) return bad("My browser isn't switched on here."); await tell(env, "/open", { site: b.site, login: b.login, path: b.path, wide: b.wide }); return ok();
-    case "GET files": return ok({ files: await all(env, "select id, name, type, size, by, at from files where ready = 1 and by not in ('pic', 'make', 'draft', 'raw', 'copy', 'drop', 'snap', 'style') order by at desc limit 200") });
+    case "GET files": return ok({ files: await all(env, "select id, name, type, size, by, at from files where ready = 1 and by not in ('pic', 'make', 'draft', 'raw', 'copy', 'drop', 'snap', 'style', 'up') order by at desc limit 200") });
     case "GET file": {
       // Lists and marks ask for the small picture, which is a few kilobytes instead of a hundred.
       const tiny = url.searchParams.get("size") === "s" ? await one(env, "select * from files where id = ? and ready = 1", id.replace(/-p$/, "-s")) : null; const f = tiny ?? (await one(env, "select * from files where id = ? and ready = 1", id)); if (!f || !env.AGENT) return bad("That file is gone.", 404); const r = await agent(env, `/file/${f.id}`); if (!r.ok) return bad("That file is gone.", 404); const see = NOPIC.test(f.type) && !url.searchParams.has("save");
@@ -249,12 +254,13 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
   return bad("Nothing here.", 404);
 }
 
-export default {
+const app = {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url), p = url.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-    try { if (p[0] === "api" && p[1] === "up" && req.method === "GET") return await up(env, p[2]); if (p[0] === "api") { await prepare(env); return await api(req, env, p.slice(1), (x) => ctx.waitUntil(x.catch((e) => console.error("later", String(e))))); } if (p[0] === "r" && p[1]) { await prepare(env); return await report(env, p[1], url.searchParams.get("m"), p[2] === "pic" ? p[3] ?? "" : ""); }
+    try { if (p[0] === "api" && p[1] === "up" && req.method === "GET") return await up(env, p[2]); if (p[0] === "api" && p[1] === "tried" && req.method === "GET") return await triedView(env); if (p[0] === "api") { await prepare(env); return await api(req, env, p.slice(1), (x) => ctx.waitUntil(x.catch((e) => console.error("later", String(e))))); } if (p[0] === "r" && p[1]) { await prepare(env); return await report(env, p[1], url.searchParams.get("m"), p[2] === "pic" ? p[3] ?? "" : ""); }
       if (p[0] === "b" && p[1]) { await prepare(env); return await billPage(env, p[1], p[2] ?? ""); } return env.ASSETS.fetch(req); }
     catch (e) { if (e instanceof Told) return bad(e.message); console.error(url.pathname, String((e as Error).stack ?? e)); await fault(env, url.pathname, e as Error).catch(() => {}); return bad("Something went wrong on my side.", 500); }
   },
-  async scheduled(_: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) { ctx.waitUntil(prepare(env).then(() => minute(env))); },
+  async scheduled(_: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) { ctx.waitUntil(prepare(env).then(async () => { await trial(env, (r) => app.fetch(r, env, ctx)).catch((e) => console.error("trial", String(e))); await minute(env); })); },
 };
+export default app;

@@ -18,6 +18,7 @@ In GitHub: **Settings > Secrets and variables > Actions > New repository secret*
 | `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM`, `CALL_TO` | A paid phone line, instead of the free Telegram calls below. The first three come from twilio.com, the last is my number, such as +6591234567 | Optional |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | The Telegram app that rings me. Typing them once in the app does the same | Optional |
 | `KERNEL_API_KEY` | The longer browser. Pasting it in **Settings > His browser** does the same | Optional |
+| `CLAUDE_UP_URL`, `CLAUDE_UP_TOKEN` | Start the task that builds new things into Fella himself. See "Teaching Fella something new" | Optional |
 
 Notification keys, sign-in sessions and each site's keys are made by the app.
 
@@ -158,6 +159,26 @@ Fella only gets counts. The door for them (`appDoor` in `worker/apps.ts`) lets n
 Pages stay fresh over a socket that can sleep, ask every 20 seconds without one, and work without script. All sites on the account share 100,000 free requests a day, so you're told when one app passes 10,000.
 
 Not connected yet: Cloudflare Turnstile. Until then a limit for each visitor guards the forms. To connect it, add `TURNSTILE_KEY` and `TURNSTILE_SECRET` as secrets on the `fella-sites` Worker, in Cloudflare.
+
+## Teaching Fella something new
+
+**Settings > Teach him something new.** The owner says what is missing, looks at a plan, and says yes. Claude Code builds it on a branch, `claude/up-<id>`, Fella checks it, and the owner looks at pictures before it goes live. One at a time, one a day, and each one counts as a build.
+
+- It starts only from the owner's own words in the signed-in app. No tool, message, page, error or idea reaches it (`worker/locked/upgrade.ts`).
+- The live Fella judges the new code with the rules he runs now (`worker/locked/judge.ts`). He compares every file, and refuses a change to `worker/locked/`, `.github/`, `public/`, `connectors/`, any settings or package file, an existing test, or anything in `worker/index.ts` that runs before signing in. He also refuses new addresses and packages, a new mention of a key, code made while running, database changes that aren't additions, and a guard that disappears.
+- GitHub has to say that `test` passed on that exact version. The `pictures` job, which has no key, then takes pictures of the changed screens with made-up data, now and new.
+- After the yes, exactly that version is merged. If the branch or the live code moved since, nothing goes in.
+- Every release is tried in its first minute (`worker/locked/trial.ts`): signing in, one yes card and one short answer. `.github/live.sh` waits for that at `/api/tried` and puts the version before back when it goes badly.
+- **Go back** puts only that upgrade's files back, in a new change. Newer work and all data stay.
+
+It stays off until all of these are done. **Settings > What has to be in place** asks GitHub each time.
+
+1. A rule on the live branch: changes only through a pull request that passed `test`.
+2. The environment `live`, limited to the live branch, with the keys in it. Then delete the old copies under repository secrets.
+3. `CODE_TOKEN` that also covers this repository, with Contents and Pull requests set to read and write, and Actions to read.
+4. A second scheduled task in Claude Code called "Fella himself", with only this repository and an API trigger. The app has its words to copy. Its address and token go in `CLAUDE_UP_URL` and `CLAUDE_UP_TOKEN`.
+
+What this can't promise: Claude Code and the owner share one GitHub account, and rules about files can't catch every clever mistake in ordinary code. The strongest lock is a required reviewer on the `live` environment, so GitHub asks before every release.
 
 ## Working on it
 
