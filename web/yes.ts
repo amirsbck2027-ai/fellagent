@@ -1,0 +1,4 @@
+const flat = (t: string) => t.toLowerCase().replace(/[’`]/g, "'").trim(), only = (core: string, soft: string) => { const all = new RegExp(`^(?:(?:${core}|${soft})(?:[ ,.!]+|$))+$`), has = new RegExp(`(?:^|[ ,.!])(?:${core})(?:[ ,.!]|$)`); return (t: string) => all.test(flat(t)) && has.test(flat(t)); };
+/** Only a plain yes or no counts, with nothing else in the sentence. "Yes, but make it $26" goes to Fella instead. */
+export const isYes = only("yes|yeah|yep|yup|ya|sure|go ahead|do it|go for it|approved?|approve it|confirm(?:ed)?|confirm it", "please|okay|ok|now|fella|thanks|thank you|that's fine|sounds good|and");
+export const isNo = only("no|nope|nah|don't|don't do it|do not do it|cancel|cancel it|cancel that|not now|leave it|never ?mind|skip it|stop", "please|okay|ok|fella|thanks|thank you|and");

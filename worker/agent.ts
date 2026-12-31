@@ -10,6 +10,7 @@ import { began, formDone } from "./forms";
 import { phone } from "./ring";
 import { farKey, farTry } from "./far";
 import { tryVoice } from "./voice";
+import { links } from "./own";
 import type { Login } from "./vault";
 import type { Seen } from "./page";
 
@@ -29,11 +30,12 @@ export class Agent {
   web: Web; busy = false; halt = false; say = ""; steps: string[] = []; out: string[] = []; card: number | null = null; private pic = ""; private sent = 0; private due: any = 0; private mine = false;
   constructor(private ctx: any, private env: Env) {
     ctx.storage.sql.exec("create table if not exists bits (id text not null, n integer not null, d blob not null, primary key (id, n))");
-    this.web = new Web(env, { pic: (tab, d) => this.show(tab, d), move: (m) => this.tell({ t: "move", ...m }), change: () => void this.state(), watched: () => this.eyes().length > 0, file: (id) => this.load(id) });
+    this.web = new Web(env, { pic: (tab, d) => this.show(tab, d), move: (m) => this.tell({ t: "move", ...m }), change: () => void this.state(), watched: () => Math.max(0, ...this.eyes().map((w) => this.see(w))), file: (id) => this.load(id) });
   }
   private eyes(): any[] { return this.ctx.getWebSockets(); }
+  private see(w: any): number { return w.deserializeAttachment?.()?.see ?? 2; }
   private tell(x: object) { const s = JSON.stringify(x); for (const w of this.eyes()) try { w.send(s); } catch {} }
-  private show(tab: number, d: string) { this.pic = JSON.stringify({ t: "pic", tab, d }); clearTimeout(this.due); const go = () => { this.sent = Date.now(); for (const w of this.eyes()) try { w.send(this.pic); } catch {} }, gap = Date.now() - this.sent; if (gap > 140) go(); else this.due = setTimeout(go, 140 - gap); }
+  private show(tab: number, d: string) { this.pic = JSON.stringify({ t: "pic", tab, d }); clearTimeout(this.due); const go = () => { this.sent = Date.now(); for (const w of this.eyes()) if (this.see(w)) try { w.send(this.pic); } catch {} }, gap = Date.now() - this.sent; if (gap > 140) go(); else this.due = setTimeout(go, 140 - gap); }
   async view() { return { t: "state", busy: this.busy, say: this.say, steps: this.steps, tabs: this.web.view(), on: this.web.on, left: await this.web.left(), roomy: !!(await farKey(this.env)) }; }
   private async state() { if (this.eyes().length) this.tell(await this.view()); }
 
@@ -41,7 +43,7 @@ export class Agent {
     const u = new URL(req.url), [a, id] = u.pathname.split("/").filter(Boolean), ok = (x: object = {}) => Response.json({ ok: true, ...x });
     try {
       await prepare(this.env);
-      if (a === "live") { const p = new (globalThis as any).WebSocketPair(); this.ctx.acceptWebSocket(p[1]); p[1].send(JSON.stringify(await this.view())); if (this.pic && this.web.live) p[1].send(this.pic); this.web.cast(); return new Response(null, { status: 101, webSocket: p[0] } as any); }
+      if (a === "live") { const p = new (globalThis as any).WebSocketPair(); this.ctx.acceptWebSocket(p[1]); p[1].serializeAttachment?.({ see: Math.min(2, Math.max(0, Number(u.searchParams.get("see") ?? 2) || 0)) }); p[1].send(JSON.stringify(await this.view())); if (this.pic && this.web.live && u.searchParams.get("see") !== "0") p[1].send(this.pic); this.web.cast(); return new Response(null, { status: 101, webSocket: p[0] } as any); }
       if (a === "state") return ok(await this.view());
       if (a === "file") { if (req.method === "GET") { const f = await this.load(id); return f ? new Response(f.data as BodyInit, { headers: { "content-length": String(f.data.length) } }) : new Response("gone", { status: 404 }); } if (req.method === "DELETE") { this.ctx.storage.sql.exec("delete from bits where id = ?", id); await run(this.env, "delete from files where id = ?", id); return ok(); } return ok({ size: await this.store(id, req.body!) }); }
       const b: any = await req.json().catch(() => ({}));
@@ -56,6 +58,7 @@ export class Agent {
       if (a === "ring") { this.tell({ t: "ring", issue: Number(b.issue) || 0, say: short(b.say, 200), site: short(b.site, 80) }); return ok({ here: this.eyes().length }); }
       if (a === "far") { await farTry(this.env, String(b.key ?? "")); return ok(); }
       if (a === "voice") return ok({ text: await tryVoice(this.env) });
+      if (a === "links") return ok({ text: await links(this.env, (b) => phone(this.env, this.ctx.storage, b)) });
       if (a === "check") return ok({ text: await this.check() });
       return new Response("no", { status: 404 });
     } catch (e) { console.error("agent", a, String((e as Error).stack ?? e)); return Response.json({ error: short((e as Error).message, 300) }, { status: 400 }); }
@@ -63,8 +66,8 @@ export class Agent {
   async webSocketMessage(ws: any, raw: any) {
     let m: any; try { m = JSON.parse(String(raw)); } catch { return; }
     try {
-      if (m.t === "stop") { this.halt = true; this.say = "Stopping"; await this.state(); } else if (m.t === "show") this.web.show(Number(m.tab)); else if (m.t === "close") await this.web.close(Number(m.tab)); else if (m.t === "end") { this.halt = true; await this.web.end(); }
-      else if (m.t === "hand") { if (this.busy && m.do !== "scroll" && m.do !== "wide") { this.halt = true; } await this.web.hand(Number(m.tab), m); }
+      if (m.t === "stop") { this.halt = true; this.say = "Stopping"; await this.state(); } else if (m.t === "see") { ws.serializeAttachment?.({ see: m.n === 2 ? 2 : m.n === 1 ? 1 : 0 }); if (m.n && this.pic && this.web.live) ws.send(this.pic); this.web.cast(); } else if (m.t === "show") { if (this.web.asleep.some((z) => z.id === Number(m.tab))) await this.web.wake(m.tab); else this.web.show(Number(m.tab)); } else if (m.t === "close") await this.web.close(Number(m.tab)); else if (m.t === "end") { this.halt = true; await this.web.end(); }
+      else if (m.t === "hand") { if (this.busy && m.do !== "scroll" && m.do !== "wide") { this.halt = true; } if (this.web.asleep.some((z) => z.id === Number(m.tab))) return void (await this.web.wake(m.tab)); await this.web.hand(Number(m.tab), m); }
     } catch (e) { try { ws.send(JSON.stringify({ t: "oops", say: short((e as Error).message, 200) })); } catch {} }
   }
   webSocketClose(ws: any, c: number) { try { ws.close(c === 1005 || c === 1006 ? 1000 : c); } catch {} this.web.cast(); }
@@ -92,7 +95,7 @@ export class Agent {
   private step(say: string, keep = true) { this.say = say; if (keep && this.steps.at(-1) !== say) this.steps.push(short(say, 90)); void this.state(); }
   private hands(): Hands {
     const me = this; return { tools: TOOLS, halted: () => me.halt, step: (s) => me.step(s), use: (n, a) => me.use(n, a), read: (ids) => me.readAll(ids), get card() { return me.card; }, set card(v) { me.card = v; }, get files() { return me.out; }, get steps() { return me.steps; },
-      about: () => { const t = me.web.view(); return t.length ? `Open tabs: ${t.map((x) => `[${x.id}] ${x.name}${x.as ? ` as ${x.as}` : ""}${x.hidden ? "" : ` ${x.url}`}${x.id === me.web.on ? " (current)" : ""}`).join(", ")}.` : "No tabs are open."; } };
+      about: () => { const t = me.web.view(); return t.length ? `Open tabs: ${t.map((x) => `[${x.id}] ${x.name}${x.as ? ` as ${x.as}` : ""}${x.hidden ? "" : ` ${x.url}`}${x.id === me.web.on ? " (current)" : ""}${x.asleep ? " (asleep: read it to wake it)" : ""}`).join(", ")}.` : "No tabs are open."; } };
   }
   /** What the AI is told about a page. Pages with real people's details are described by plain code only. */
   private async tellPage(t: any, note = ""): Promise<string> {
@@ -109,7 +112,7 @@ export class Agent {
         const s = await siteNamed(this.env, a.site); if (!s) return { text: `No site called "${a.site}".` }; const l = await all<Login>(this.env, "select * from logins where site_id = ?", s.id), as = a.as ? l.find((x) => x.role.toLowerCase() === String(a.as).toLowerCase()) ?? l.find((x) => x.role.toLowerCase().includes(String(a.as).toLowerCase())) : null; if (a.as && !as) return { text: `There's no ${a.as} login for ${s.name}. ${l.length ? `There are: ${l.map((x) => x.role).join(", ")}.` : "It has none yet."}` };
         this.step(`Opened ${s.name}${as ? ` as ${as.role}` : ""}`); const t = await w.open(s, as ?? null, String(a.path ?? ""), !!a.laptop); await this.mark(t); return { text: await this.tellPage(t, t.stopped.some((x) => x.startsWith("leave")) ? `The site tried to send the browser to a different address, which isn't allowed.` : l.length && !as ? `Logins you can use here: ${l.map((x) => x.role).join(", ")}.` : "") };
       }
-      const t = w.tab(a.tab); if (!t) return { text: "That tab isn't open." }; if (t.id !== w.on) w.show(t.id); if (a.do === "close") { await w.close(t.id); return { text: "Closed." }; }
+      const t = w.tab(a.tab) ?? (a.do === "close" ? undefined : await w.wake(a.tab)); if (!t) { if (a.do === "close") { await w.close(Number(a.tab) || w.on); return { text: "Closed." }; } return { text: "That tab isn't open." }; } if (t.id !== w.on) w.show(t.id); if (a.do === "close") { await w.close(t.id); return { text: "Closed." }; }
       if (a.do === "scroll") { await w.scroll(t, 640); return { text: await this.tellPage(t) }; } if (a.do === "back") { await w.back(t); return { text: await this.tellPage(t) }; }
       if (!w.canRead(t)) return { text: await this.tellPage(t) };
       if (a.do === "read") { this.step(`Read ${short(t.title, 50)}`); return { text: await this.tellPage(t) }; } if (a.do === "click") { this.say = "Having a look"; const n = await w.click(t, a.ref); await this.mark(t); this.step(`Looked at ${short(t.title, 50)}`); return { text: await this.tellPage(t, n) }; } if (a.do === "search") { this.step(`Searched for ${short(a.text, 40)}`); return { text: await this.tellPage(t, await w.search(t, a.ref, String(a.text ?? ""))) }; }
@@ -146,7 +149,7 @@ export class Agent {
   private looking = false;
   /** Small jobs for the browser that nobody asked for just now: pictures after an update, and the nightly form test. They wait if the owner needs the browser. */
   private async look(b: { site: string; why: string; ref: number }): Promise<{ later?: boolean }> {
-    const w = this.web, site = await one<any>(this.env, "select * from sites where id = ?", b.site); if (!site || !(await settings(this.env)).hands) return {}; if (this.busy || this.looking || w.view().length || (await w.left(site.private ? false : undefined)) < (b.why === "issue" ? 60 : 200)) return { later: true };
+    const w = this.web, site = await one<any>(this.env, "select * from sites where id = ?", b.site); if (!site || !(await settings(this.env)).hands) return {}; if (this.busy || this.looking || w.tabs.length || (await w.left(site.private ? false : undefined)) < (b.why === "issue" ? 60 : 200)) return { later: true };
     this.looking = true; try {
       if (b.why === "form") { const f = await one(this.env, "select code from forms where site_id = ?", site.id); if (f?.code) { await began(this.env, site.id); await formDone(this.env, site, await w.tryForm(site, f.code)); } return {}; }
       if (b.why === "issue") {

@@ -12,7 +12,7 @@
   addEventListener("error", function (e) { if (e.message) error(e.message, (e.error && e.error.stack) || e.filename + ":" + e.lineno); });
   addEventListener("unhandledrejection", function (e) { var r = e.reason; error((r && r.message) || r, r && r.stack); });
   addEventListener("submit", function (e) { var f = e.target, k = f && f.dataset && f.dataset.fella; if (!k) return; var d = new FormData(f), g = function () { for (var i = 0; i < arguments.length; i++) { var v = d.get(arguments[i]); if (typeof v === "string" && v) return v; } return ""; }; post(k, { who: g("name", "who"), contact: g("email", "phone", "contact"), body: g("message", "body", "notes"), title: f.dataset.title || "" }); }, true);
-  function visit(first) { if (!navigator.webdriver) post("visit", { from: first ? document.referrer : location.origin }); }
+  function visit(first) { if (!navigator.webdriver && el.dataset.visits !== "off") post("visit", { from: first ? document.referrer : location.origin }); }
   var was = location.pathname, push = history.pushState; visit(true); function moved() { if (location.pathname !== was) { was = location.pathname; visit(false); } }
   history.pushState = function () { push.apply(this, arguments); moved(); }; addEventListener("popstate", moved);
   window.fella = post; window.fella.error = error;

@@ -3,6 +3,7 @@ import { chat, draft, explain, quick, Stop } from "./ai";
 import { agent, all, DAY, dayStart, DEFAULTS, HOUR, intl, local, one, owner, prepare, run, safeUrl, setMeta, settings, short, tell, Told, token, type Env, type Settings, type Site } from "./db";
 import { FAR_MONTH, farKey, farSpent } from "./far";
 import { hear, hello, speak, spent, VOICES } from "./voice";
+import { fault, own } from "./own";
 import { called, canCall, phoneOwner, seen, twilio } from "./calls";
 import { billPage, billsOf, clientApi, leads, makeBill, money, paid, paidClient, preview, request, setLead, setRequest } from "./clients";
 import { formList, plan } from "./forms";
@@ -72,7 +73,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
   const [a, id, sub] = path, m = req.method, url = new URL(req.url); if (a === "in" && id) return ingest(req, env, id, later);
   if (a === "c" && id) return clientApi(env, req, id, sub ?? "", path[3] ?? "", later);
   if (a === "called" && m === "POST") return called(env, req, id, sub);
-  if (a === "live") { if (req.headers.get("upgrade") !== "websocket" || req.headers.get("origin") !== url.origin) return bad("Open this from the app.", 403); if (!(await signedIn(req, env))) return bad("Sign in first.", 401); if (!env.AGENT) return bad("Not here.", 404); return agent(env, "/live", { headers: { upgrade: "websocket" } }); }
+  if (a === "live") { if (req.headers.get("upgrade") !== "websocket" || req.headers.get("origin") !== url.origin) return bad("Open this from the app.", 403); if (!(await signedIn(req, env))) return bad("Sign in first.", 401); if (!env.AGENT) return bad("Not here.", 404); return agent(env, `/live?see=${/^[012]$/.test(url.searchParams.get("see") ?? "") ? url.searchParams.get("see") : 2}`, { headers: { upgrade: "websocket" } }); }
   if (a === "file" && m === "PUT") {
     if (req.headers.get("origin") !== url.origin || !req.headers.get("x-name")) return bad("Open this from the app.", 403); if (!(await signedIn(req, env))) return bad("Sign in first.", 401); if (!env.AGENT || !req.body) return bad("I can't take files here."); if (Number(req.headers.get("content-length")) > 25e6) return bad("That's over 25 MB. Try a smaller one.", 413);
     let name = "File"; try { name = short(decodeURIComponent(req.headers.get("x-name")!).replace(/[\\/:*?"<>|\n]/g, " "), 90) || name; } catch {} const f = token(12), type = MIME[ext(name)] ?? (/^[\w.+-]+\/[\w.+-]+$/.test(req.headers.get("content-type") ?? "") ? req.headers.get("content-type")! : "application/octet-stream"); await run(env, "insert into files (id, name, type, size, by, at) values (?, ?, ?, 0, 'me', ?)", f, name, type, Date.now());
@@ -84,7 +85,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
   }
   if (m !== "GET" && (req.headers.get("origin") !== url.origin || !req.headers.get("content-type")?.startsWith("application/json"))) return bad("Open this from the app.", 403);
   const b: any = m === "GET" ? {} : await req.json().catch(() => ({})), me = await signedIn(req, env);
-  if (a === "me") return ok({ in: !!me, ready: keyReady(env), passkeys: (await one<{ n: number }>(env, "select count(*) n from passkeys"))!.n });
+  if (a === "me") return ok({ ...(me ? { self: await own(env).then((s) => (s ? { id: s.id, key: s.pubkey } : null)) } : {}), in: !!me, ready: keyReady(env), passkeys: (await one<{ n: number }>(env, "select count(*) n from passkeys"))!.n });
   if (a === "login" || (a === "passkey" && !me)) {
     if (env.LIMIT_LOGIN && !(await env.LIMIT_LOGIN.limit({ key: req.headers.get("cf-connecting-ip") ?? "x" })).success) return bad("Too many tries. Wait a minute.", 429);
     if (a === "login" && m === "POST") return (await keyRight(env, b.key)) ? start(req, env) : bad(keyReady(env) ? "That isn't the right key." : "OWNER_KEY isn't set yet, or it's shorter than 12 characters.", 401);
@@ -143,7 +144,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET qr": return preview(env, Math.round(Number(id)));
     case "POST invoice": try { return ok(await makeBill(env, id, b, url.origin)); } catch (e) { return bad((e as Error).message); }
     case "POST bill": await paid(env, +id, !!b.paid); return ok();
-    case "POST tele": if (!env.AGENT) return bad("Not here."); if (id === "ring") { const n = await phoneOwner(env, "test", "This is a test call from Fella. Nothing is wrong."); return n === "limit" ? bad("I've just called, or I've reached today's ten calls. Try again later.") : ok({ how: n }); } return ok(await tell(env, "/tele", { ...b, do: ["begin", "code", "off"].includes(id) ? id : "" }));
+    case "POST tele": if (!env.AGENT) return bad("Not here."); if (id === "ring") { const n = await phoneOwner(env, "test", "This is a test call from Fella. Nothing is wrong."); return n === "limit" ? bad("I've just called, or I've reached today's ten calls. Try again later.") : ok({ how: n }); } return ok(await tell(env, "/tele", { ...b, do: ["begin", "code", "off", "scan", "unscan"].includes(id) ? id : "" }));
     case "POST owner": { const x = await owner(env); if ("name" in b) x.name = short(b.name, 60); for (const k of ["paynow", "ring"] as const) if (k in b) { const n = b[k] ? intl(b[k]) : ""; if (b[k] && !n) return bad("That number doesn't look right."); if (k === "paynow" && n && !/^65[3689]\d{7}$/.test(n)) return bad("PayNow needs a Singapore mobile number."); x[k] = n; } await setMeta(env, "me", JSON.stringify(x)); return ok({ me: x }); }
     case "GET routines": return ok({ routines: (await all(env, "select * from routines order by hour")).map((r) => ({ ...r, path: r.path ? JSON.parse(r.path) : [] })) });
     case "POST routine": { if (sub === "delete") { await run(env, "delete from routines where id = ?", +id); return ok(); } if (id) { await run(env, "update routines set active = ? where id = ?", b.active ? 1 : 0, +id); return ok(); } const t = short(b.say, 400); if (!t) return bad("Say what I should do."); await run(env, "insert into routines (say, hour, days) values (?, ?, ?)", t, Math.min(23, Math.max(0, Math.round(+b.hour) || 0)), String(b.days ?? "").replace(/[^0-6]/g, "")); return ok(); }
@@ -180,7 +181,7 @@ export default {
     const url = new URL(req.url), p = url.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
     try { if (p[0] === "api") { await prepare(env); return await api(req, env, p.slice(1), (x) => ctx.waitUntil(x.catch((e) => console.error("later", String(e))))); } if (p[0] === "r" && p[1]) { await prepare(env); return await report(env, p[1], url.searchParams.get("m"), p[2] === "pic" ? p[3] ?? "" : ""); }
       if (p[0] === "b" && p[1]) { await prepare(env); return await billPage(env, p[1], p[2] ?? ""); } return env.ASSETS.fetch(req); }
-    catch (e) { if (e instanceof Told) return bad(e.message); console.error(url.pathname, String((e as Error).stack ?? e)); return bad("Something went wrong on my side.", 500); }
+    catch (e) { if (e instanceof Told) return bad(e.message); console.error(url.pathname, String((e as Error).stack ?? e)); await fault(env, url.pathname, e as Error).catch(() => {}); return bad("Something went wrong on my side.", 500); }
   },
   async scheduled(_: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) { ctx.waitUntil(prepare(env).then(() => minute(env))); },
 };

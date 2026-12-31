@@ -8,7 +8,7 @@ export function payload(to: string, cents: number, ref: string, year: number) {
   if (!/^65[3689]\d{7}$/.test(to)) throw new Error("PayNow needs a Singapore mobile number."); if (!Number.isInteger(cents) || cents < 1 || cents > 20_000_000) throw new Error("That amount can't go on a PayNow code.");
   const s = f("00", "01") + f("01", "12") + f("26", f("00", "SG.PAYNOW") + f("01", "0") + f("02", `+${to}`) + f("03", "0") + f("04", `${year + 5}1231`)) + f("52", "0000") + f("53", "702") + f("54", (cents / 100).toFixed(2)) + f("58", "SG") + f("59", "NA") + f("60", "Singapore") + f("62", f("01", ref.replace(/[^A-Za-z0-9-]/g, "").slice(0, 25))) + "6304"; return s + crc(s);
 }
-function cells(text: string) { const q = qrcode(0, "M"); q.addData(text, "Byte"); q.make(); const n = q.getModuleCount(); return { n, on: (y: number, x: number) => q.isDark(y, x) }; }
+export function cells(text: string) { const q = qrcode(0, "M"); q.addData(text, "Byte"); q.make(); const n = q.getModuleCount(); return { n, on: (y: number, x: number) => q.isDark(y, x) }; }
 const TABLE = Array.from({ length: 256 }, (_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = TABLE[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 /** As a picture, because bank apps can read a code from the photo album. */

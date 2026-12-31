@@ -15,7 +15,7 @@ export type Step = { do: "type" | "choose" | "tick" | "press" | "attach"; k: str
 export type Plan = { site: string; login: string; path: string; wide: boolean; steps: Step[]; role?: string };
 type Tab = { id: number; target: string; ses: string; ctx: string; frame: string; site: Site | null; login: Login | null; host: string; title: string; url: string; wide: boolean; hand: boolean; free: boolean; write: boolean; last: number; loading: boolean; stopped: string[]; errors: number; asked: string; agree: string; ask: string; quiet?: boolean; bad?: number };
 export type Move = { tab: number; x: number; y: number; do: string; say: string };
-export interface Screen { pic(tab: number, d: string): void; move(m: Move): void; change(): void; watched(): boolean; file(id: string): Promise<{ name: string; type: string; data: Uint8Array } | null> }
+export interface Screen { pic(tab: number, d: string): void; move(m: Move): void; change(): void; /** 0: nobody is looking. 1: a small picture is enough. 2: the live view is open. */ watched(): number; file(id: string): Promise<{ name: string; type: string; data: Uint8Array } | null> }
 
 class Cdp {
   n = 0; calls = new Map<number, { ok(v: any): void; no(e: Error): void; t: any }>(); dead = false; on: (m: string, p: any, s?: string) => void = () => {};
@@ -32,12 +32,17 @@ async function launch(env: Env, far = ""): Promise<{ ws: any; close(): Promise<u
   const id = JSON.parse(t).sessionId as string, up: any = await env.BROWSER.fetch(`${base}/${id}`, { headers: { Upgrade: "websocket" } }); if (!up.webSocket) throw new Error("My browser didn't start. Try again in a minute."); up.webSocket.accept(); return { ws: up.webSocket, close: () => env.BROWSER!.fetch(`${base}/${id}`, { method: "DELETE" }) };
 }
 
+/** A tab whose browser was closed to save time. It opens again, signed in, when it is needed. */
+type Asleep = { id: number; site: string; login: string; path: string; wide: boolean; url: string; title: string; view: object };
+
 export class Web {
+  asleep: Asleep[] = [];
   tabs: Tab[] = []; on = 0; private cdp: Cdp | null = null; private shut: () => Promise<unknown> = async () => {}; private began = 0; private used = 0; private today = ""; private touch = 0; private next = 1; private clock: any = 0; private casting = 0; private starting: Promise<void> | null = null; busy = false; far = false; private farUsed = -1; private farMonth = "";
   constructor(private env: Env, private screen: Screen) {}
   get live() { return !!this.cdp; }
   tab(id?: unknown) { return this.tabs.find((t) => t.id === Number(id)) ?? (id === undefined || id === null || id === "" ? this.tabs.find((t) => t.id === this.on) : undefined); }
-  view() { return this.tabs.filter((t) => !t.quiet).map((t) => ({ id: t.id, title: t.title, url: t.url, host: t.host, site: t.site?.id ?? "", pic: t.site?.pic ?? "", name: t.site?.name ?? t.host, as: t.login?.role ?? "", wide: t.wide, loading: t.loading, hidden: !this.canRead(t), stopped: t.stopped.length, ask: t.ask })); }
+  view(): any[] { return [...this.tabs.filter((t) => !t.quiet).map((t) => this.seen(t)), ...this.asleep.map((z) => z.view)].sort((a: any, b: any) => a.id - b.id); }
+  private seen(t: Tab) { return ({ id: t.id, title: t.title, url: t.url, host: t.host, site: t.site?.id ?? "", pic: t.site?.pic ?? "", name: t.site?.name ?? t.host, as: t.login?.role ?? "", wide: t.wide, loading: t.loading, hidden: !this.canRead(t), stopped: t.stopped.length, ask: t.ask }); }
   /** A private site's signed-in pages are for the owner's eyes. The AI only gets them if the login was marked as one with no real people in it. */
   canRead(t: Tab) { return t.site ? !(t.site.private && (t.hand || (t.login && !t.login.safe))) : !t.hand; }
   /** Seconds of browser time left. The longer browser counts by the month, Cloudflare's own by the day. */
@@ -47,18 +52,20 @@ export class Web {
     const day = local(Date.now(), (await settings(this.env)).tz).day; if (day !== this.today) { this.today = day; this.used = (await one<{ web: number }>(this.env, "select web from usage where day = ?", day))?.web ?? 0; } return Math.max(0, (Number(this.env.BROWSER_MINUTES) || 10) * 60 - this.used - running); }
 
   /** Sites that hold people's details, and the owner's documents, only ever go through Cloudflare's browser. */
-  private async start(near: boolean) { if (near && this.starting) await this.starting; if (near && this.cdp && this.far) await this.end(); return (this.starting ??= this.boot(near).finally(() => { this.starting = null; })); }
+  private async start(near: boolean) { if (near && this.starting) await this.starting; if (near && this.cdp && this.far) await this.end(true, true); return (this.starting ??= this.boot(near).finally(() => { this.starting = null; })); }
   private async boot(near: boolean) {
     if (this.cdp && !this.cdp.dead) return; if (!(await settings(this.env)).hands) throw new Error("You've told me to stay off websites. Turn that back on in Settings first."); const key = near ? "" : await farKey(this.env); let b: { ws: any; close(): Promise<unknown> } | null = null;
     if (key && (await this.left(true)) > 60) try { b = await launch(this.env, key); this.far = true; } catch (e) { console.error("far", String(e)); }
-    if (!b) { this.far = false; if ((await this.left(false)) < 20) throw new Error(near && (await farKey(this.env)) ? "I've used up today's ten minutes for sites with personal details. It starts again tomorrow." : "I've used up today's free browser time. It starts again tomorrow, or connect the longer browser in Settings."); b = await launch(this.env); } this.shut = b.close; this.began = this.touch = Date.now(); const c = (this.cdp = new Cdp(b.ws, () => { void this.end(false); })); c.on = (m, p, s) => this.event(m, p, s);
+    if (!b) { this.far = false; if ((await this.left(false)) < 20) throw new Error(near && (await farKey(this.env)) ? "I've used up today's ten minutes for sites with personal details. It starts again tomorrow." : "I've used up today's free browser time. It starts again tomorrow, or connect the longer browser in Settings."); b = await launch(this.env); } this.shut = b.close; this.began = this.touch = Date.now(); const c = (this.cdp = new Cdp(b.ws, () => { void this.end(false, true); })); c.on = (m, p, s) => this.event(m, p, s);
     await c.send("Browser.setDownloadBehavior", { behavior: "deny" }).catch(() => {});
     clearInterval(this.clock); this.clock = setInterval(() => { void this.tick(); }, 10000);
   }
-  private async tick() { if (!this.cdp) return; if ((await this.left()) <= 0 || (!this.busy && Date.now() - this.touch > (this.screen.watched() ? 90000 : 40000) * (this.far ? 2 : 1))) return this.end(); this.cdp.send("Browser.getVersion").catch(() => {}); this.screen.change(); }
-  /** Closes the browser. Every sign-in it held is gone with it. */
-  async end(close = true) {
-    const c = this.cdp; if (!c) return; this.cdp = null; clearInterval(this.clock); const s = Math.round((Date.now() - this.began) / 1000), day = local(Date.now(), (await settings(this.env)).tz).day; this.began = 0; this.tabs = []; this.on = 0; this.casting = 0;
+  private async tick() { if (!this.cdp) return; if ((await this.left()) <= 0 || (!this.busy && Date.now() - this.touch > [12000, 25000, 90000][this.screen.watched()] * (this.far ? 2 : 1))) return this.end(true, true); this.cdp.send("Browser.getVersion").catch(() => {}); this.screen.change(); }
+  /** Closes the browser. Every sign-in it held is gone with it. With `keep`, its tabs stay in the list asleep and cost nothing. */
+  async end(close = true, keep = false) {
+    if (!keep) this.asleep = []; const c = this.cdp; if (!c) return void (keep || this.screen.change()); const was = this.on;
+    if (keep) for (const t of this.tabs) if (!t.quiet) { let path = "/", url = t.url; try { const u = new URL(t.url); if (this.mine(t, t.url) && u.protocol !== "about:") path = t.site ? u.pathname + u.search + u.hash : u.href; else url = t.site?.url ?? ""; } catch {} if (t.site || /^http/.test(path)) this.asleep.push({ id: t.id, site: t.site?.id ?? "", login: t.login?.id ?? "", path, wide: t.wide, url, title: t.title, view: { ...this.seen(t), url, loading: false, ask: "", asleep: true } }); }
+    this.cdp = null; clearInterval(this.clock); const s = Math.round((Date.now() - this.began) / 1000), day = local(Date.now(), (await settings(this.env)).tz).day; this.began = 0; this.tabs = []; this.on = this.asleep.some((z) => z.id === was) ? was : this.asleep.at(-1)?.id ?? 0; this.casting = 0;
     if (close) { if (!this.far) await c.send("Browser.close", {}, undefined, 3000).catch(() => {}); try { c.ws.close(); } catch {} } await this.shut().catch(() => {});
     const col = this.far ? "far" : "web"; await run(this.env, `insert into usage (day, ${col}) values (?, ?) on conflict (day) do update set ${col} = ${col} + excluded.${col}`, day, s); this.farUsed = -1; this.today = ""; this.screen.change();
   }
@@ -102,21 +109,28 @@ export class Web {
   private async size(t: Tab) { const c = this.cdp!; await c.send("Emulation.setDeviceMetricsOverride", t.wide ? { width: 1200, height: 760, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: "landscapePrimary", angle: 90 } } : { width: 390, height: 740, deviceScaleFactor: 2, mobile: true, screenWidth: 390, screenHeight: 740, screenOrientation: { type: "portraitPrimary", angle: 0 } }, t.ses); await c.send("Emulation.setTouchEmulationEnabled", { enabled: !t.wide }, t.ses); await this.flat(t); }
 
   /** Opens a site, signed in if a login was given, or any public page when site is null. */
-  async open(site: Site | null, login: Login | null, path: string, wide = false, quiet = false): Promise<Tab> {
+  async open(site: Site | null, login: Login | null, path: string, wide = false, quiet = false, id = 0): Promise<Tab> {
     const url = site ? new URL(path || "/", site.url) : new URL(path); if (!["http:", "https:"].includes(url.protocol)) throw new Error("I can only open web addresses."); const host = (site ? new URL(site.url) : url).host.replace(/^www\./, ""); if (url.host.replace(/^www\./, "") !== host) throw new Error(`That page isn't on ${host}.`);
     await this.start(!!site?.private); this.touch = Date.now(); const c = this.cdp!, had = quiet ? undefined : this.tabs.find((t) => !t.quiet && (site ? t.site?.id === site.id : !t.site && t.host === host) && (t.login?.id ?? "") === (login?.id ?? "") && !t.hand); if (had) { this.show(had.id); if (had.wide !== wide) { had.wide = wide; await this.size(had); } await this.nav(had, url.href); return had; }
+    if (!quiet) this.asleep = this.asleep.filter((z) => !(site ? z.site === site.id && z.login === (login?.id ?? "") : z.url === url.href));
     if (!quiet && this.tabs.filter((t) => !t.quiet).length >= 5) await this.close(this.tabs.find((t) => t.id !== this.on && !t.quiet)!.id);
     const { browserContextId: ctx } = await c.send("Target.createBrowserContext", { disposeOnDetach: true }), { targetId } = await c.send("Target.createTarget", { url: "about:blank", browserContextId: ctx }), { sessionId: ses } = await c.send("Target.attachToTarget", { targetId, flatten: true });
-    const t: Tab = { id: this.next++, target: targetId, ses, ctx, frame: "", site, login, host, title: site?.name ?? host, url: url.href, wide, hand: false, free: false, write: false, last: Date.now(), loading: true, stopped: [], errors: 0, asked: "", agree: "", ask: "", quiet };
+    const t: Tab = { id: id || this.next++, target: targetId, ses, ctx, frame: "", site, login, host, title: site?.name ?? host, url: url.href, wide, hand: false, free: false, write: false, last: Date.now(), loading: true, stopped: [], errors: 0, asked: "", agree: "", ask: "", quiet };
     t.frame = (await c.send("Page.getFrameTree", {}, ses)).frameTree.frame.id; this.tabs.push(t); if (!quiet) this.show(t.id);
     await Promise.all([c.send("Fetch.enable", { patterns: WATCH }, ses), c.send("Page.enable", {}, ses), c.send("Runtime.enable", {}, ses), c.send("Network.enable", {}, ses).then(() => c.send("Network.setBypassServiceWorker", { bypass: true }, ses)).then(() => c.send("Network.disable", {}, ses)).catch(() => {}), c.send("Page.addScriptToEvaluateOnNewDocument", { source: KEEP }, ses), c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, ses), this.size(t)]);
     if (login) await this.signIn(t, login); if (!login || path) await this.nav(t, url.href); return t;
   }
   private async nav(t: Tab, url: string) { t.loading = true; t.stopped = []; const r = await this.cdp!.send("Page.navigate", { url }, t.ses, 25000); if (r.errorText && !/ABORTED/.test(r.errorText)) { t.loading = false; throw new Error(`${t.host} didn't open (${r.errorText.replace("net::ERR_", "").replace(/_/g, " ").toLowerCase()}).`); } await this.calm(t, 12000); }
+  /** Opens a sleeping tab where it was. */
+  async wake(id?: unknown): Promise<Tab | undefined> {
+    const z = this.asleep.find((x) => x.id === (id === undefined || id === null || id === "" ? this.on : Number(id))); if (!z) return; this.asleep = this.asleep.filter((x) => x !== z);
+    const site = z.site ? await one<Site>(this.env, "select * from sites where id = ?", z.site) : null, login = z.login ? await one<Login>(this.env, "select * from logins where id = ?", z.login) : null; if ((z.site && !site) || (z.login && !login)) { this.screen.change(); throw new Error("That site or login is gone."); }
+    try { return await this.open(site, login, z.path, z.wide, false, z.id); } catch (e) { if (!this.tabs.some((t) => t.id === z.id)) this.asleep.push(z); this.screen.change(); throw e; }
+  }
   show(id: number) { if (!this.tabs.some((t) => t.id === id)) return; this.on = id; this.touch = Date.now(); this.screen.change(); this.cast(); }
-  async close(id: number) { const t = this.tabs.find((x) => x.id === id); if (!t) return; this.tabs = this.tabs.filter((x) => x !== t); await this.cdp?.send("Target.disposeBrowserContext", { browserContextId: t.ctx }).catch(() => {}); if (!this.tabs.length) return this.end(); if (this.on === id) { const l = this.tabs.filter((x) => !x.quiet).at(-1); if (l) this.show(l.id); else { this.on = 0; this.screen.change(); } } else this.screen.change(); }
+  async close(id: number) { const t = this.tabs.find((x) => x.id === id); if (!t) { this.asleep = this.asleep.filter((z) => z.id !== id); if (this.on === id) this.on = this.view().at(-1)?.id ?? 0; return this.screen.change(); } this.tabs = this.tabs.filter((x) => x !== t); await this.cdp?.send("Target.disposeBrowserContext", { browserContextId: t.ctx }).catch(() => {}); if (!this.tabs.length) return this.end(true, true); if (this.on === id) { const l = this.tabs.filter((x) => !x.quiet).at(-1); if (l) this.show(l.id); else { this.on = 0; this.screen.change(); } } else this.screen.change(); }
   /** Sends pictures only while the owner is looking. */
-  cast() { const t = this.tab(), c = this.cdp; if (!c) return; const want = t && this.screen.watched() ? t.id : 0; if (this.casting && this.casting !== want) { const o = this.tabs.find((x) => x.id === this.casting); if (o) c.send("Page.stopScreencast", {}, o.ses).catch(() => {}); } this.casting = want; if (want) { void (t!.loading ? this.stream(t!) : this.fresh(t!)); } }
+  cast() { const t = this.tab(), c = this.cdp; if (!c) return; const want = t && this.screen.watched() === 2 ? t.id : 0; if (this.casting && this.casting !== want) { const o = this.tabs.find((x) => x.id === this.casting); if (o) c.send("Page.stopScreencast", {}, o.ses).catch(() => {}); } this.casting = want; if (want) { void (t!.loading ? this.stream(t!) : this.fresh(t!)); } else if (t && this.screen.watched()) void this.fresh(t); }
   private stream(t: Tab) { return this.cdp?.send("Page.startScreencast", { format: "jpeg", quality: 62, maxWidth: 1200, maxHeight: 1480, everyNthFrame: 2 }, t.ses).catch(() => {}); }
   private shots: Promise<unknown> = Promise.resolve();
   /** One at a time, with the live stream held: Chrome mixes up the page's size when it does both at once. */

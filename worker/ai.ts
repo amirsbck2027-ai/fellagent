@@ -99,7 +99,7 @@ const HANDS = ` You also have a browser, files and code. Rules for them:
 - Some pages are hidden from you because they hold real people's details. Say the owner can look at it in the tab, and don't try to get around it.
 - make creates a file the owner can keep. edit prepares a code change; read the file first and copy find exactly.
 - Don't do more than was asked. When something needs a yes, say in one sentence what it's for. When you are done, say what you found or did, not how.`;
-const CALL = "\n\n(This is a phone call. Your answer is read aloud, so reply the way a person talks: one or two short sentences, the point first, no lists, addresses or symbols, and round numbers where you can. The words came from speech and may be misheard; if they make no sense, ask. Saying yes on the call approves nothing: the owner has to tap Yes on the screen.)";
+const CALL = "\n\n(This is a phone call. Your answer is read aloud, so reply the way a person talks: one or two short sentences, the point first, no lists, addresses or symbols, and round numbers where you can. The words came from speech and may be misheard; if they make no sense, ask. Nothing you propose has happened until the owner says or taps yes. The app asks them for that itself, so never say it is done and never treat their words as the yes.)";
 export type Said = { said?: number; files?: string[]; hands?: Hands; hidden?: boolean; aloud?: boolean };
 /** Answers one message. With hands it can also look at websites, make files and prepare changes. */
 export async function chat(env: Env, q: string, o: Said = {}): Promise<string> {

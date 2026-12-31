@@ -2,11 +2,17 @@
 import { intl, meta, owner, run, setMeta, type Env } from "./db";
 import { lockUp, lookIn } from "./vault";
 import type { Account, Where } from "./tele";
-export type View = { step: "code" | "password" | "ok" | "lost"; phone: string; at: number };
+import type { Sent } from "./tele";
+import { cells } from "./paynow";
+export type View = { step: "code" | "password" | "ok" | "lost"; phone: string; at: number } & Partial<Sent>;
+/** One sign-in by picture at a time. It lives only as long as the page that shows it keeps asking. */
+let looking: { url: string; state: "wait" | "ok" | "password" | "failed"; why: string; stop: AbortController; asked: number } | null = null;
 export async function teleView(env: Env): Promise<View | null> { const v = await meta(env, "teleview"); return v ? JSON.parse(v) : null; }
-const put = async (env: Env, a: Account, step: View["step"]) => { await setMeta(env, "tele", await lockUp(env, "tele", a)); await setMeta(env, "teleview", JSON.stringify({ step, phone: a.phone.slice(-4), at: Date.now() })); };
+const put = async (env: Env, a: Account, step: View["step"], more: Partial<Sent> = {}) => { await setMeta(env, "tele", await lockUp(env, "tele", a)); await setMeta(env, "teleview", JSON.stringify({ step, phone: a.phone.slice(-4), at: Date.now(), ...more })); };
 /** The two keys belong to the app, not to one account, so they are typed once and stay when an account is disconnected. */
 export async function appKeys(env: Env): Promise<{ id: number; hash: string } | null> { if (env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH) return { id: Number(env.TELEGRAM_API_ID), hash: env.TELEGRAM_API_HASH }; const v = await meta(env, "apptele"); if (v) return lookIn(env, "apptele", v); const t = await meta(env, "tele"), a = t ? await lookIn<Account>(env, "tele", t) : null; return a ? { id: a.id, hash: a.hash } : null; }
+/** The picture as one drawn line, so it stays sharp at any size. */
+function path(text: string) { const { n, on } = cells(text); let d = ""; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (on(y, x)) d += `M${x} ${y}h1v1h-1z`; return { n, d }; }
 export const forgetTele = (env: Env) => run(env, "delete from meta where k in ('tele', 'teleview')");
 async function where(env: Env): Promise<Where> { if (env.TELE) return env.TELE as Where; return { wasm: ((await import("@mtcute/wasm/mtcute-simd.wasm")) as any).default }; }
 export async function phone(env: Env, _store: unknown, b: any): Promise<object> {
@@ -15,9 +21,23 @@ export async function phone(env: Env, _store: unknown, b: any): Promise<object> 
   try {
     if (b.do === "reach") return { ok: await t.reach(w) };
     if (b.do === "off") { if (a?.session && !a.code) await t.leave(a, w); await forgetTele(env); return {}; }
+    if (b.do === "unscan") { looking?.stop.abort(); looking = null; return {}; }
+    if (b.do === "scan") {
+      if (b.start) {
+        const k = b.hash ? { id: Number(b.id), hash: String(b.hash).trim().toLowerCase() } : await appKeys(env); if (!k || !Number.isInteger(k.id) || k.id < 1 || !/^[0-9a-f]{32}$/.test(k.hash)) throw new t.Say("I need the two Telegram app keys first."); looking?.stop.abort(); const l = (looking = { url: "", state: "wait" as const, why: "", stop: new AbortController(), asked: Date.now() } as NonNullable<typeof looking>);
+        const idle = setInterval(() => { if (Date.now() - l.asked > 25000) l.stop.abort(); }, 5000);
+        void t.scan(k.id, k.hash, w, (u) => { l.url = u; }, l.stop.signal).then(async (r) => {
+          if (l !== looking) return; if (!r.needs && r.account.phone && intl(r.account.phone) === intl((await owner(env)).ring)) { await t.leave(r.account, w); throw new t.Say("That was your own account. In Telegram, switch to the other account, the one that rings you, and scan again."); }
+          await setMeta(env, "apptele", await lockUp(env, "apptele", k)); await put(env, r.account, r.needs ?? "ok"); l.state = r.needs ?? "ok";
+        }).catch((e) => { if (!l.stop.signal.aborted) console.error("tele scan", String(e?.text ?? e?.message ?? e).slice(0, 160)); l.state = "failed"; l.why = l.stop.signal.aborted ? "" : t.plainly(e); }).finally(() => clearInterval(idle));
+      }
+      if (!looking) return { scan: "failed", why: "" }; looking.asked = Date.now(); for (let i = 0; i < 80 && looking && !looking.url && looking.state === "wait"; i++) await new Promise((r) => setTimeout(r, 200));
+      const l = looking; if (!l) return { scan: "failed", why: "" }; return { scan: l.state, why: l.why, qr: l.url && l.state === "wait" ? path(l.url) : null };
+    }
     if (b.do === "begin") {
+      if (!b.phone && !b.hash && a?.code) { const v = await teleView(env); if (v?.next && v.next !== "none") try { const r = await t.again(a, w); await put(env, r.account, "code", r.sent); return { step: "code", ...r.sent }; } catch (e) { if (/FLOOD/.test(String((e as any)?.text ?? e))) throw e; } }
       const own = b.hash ? null : await appKeys(env), id = Number(own?.id ?? b.id), hash = String(own?.hash ?? b.hash ?? "").trim().toLowerCase(), n = intl(b.phone || a?.phone); if (!Number.isInteger(id) || id < 1) throw new t.Say("The API ID is a number, such as 12345678."); if (!/^[0-9a-f]{32}$/.test(hash)) throw new t.Say("The API hash is 32 letters and numbers. Copy the whole thing."); if (!n) throw new t.Say("Type the number of the account that should ring you.");
-      if (n === intl((await owner(env)).ring)) throw new t.Say("That's your own number. It has to be the other account, the one that rings you."); const next = await t.begin(id, hash, `+${n}`, w); await setMeta(env, "apptele", await lockUp(env, "apptele", { id, hash })); await put(env, next, next.code ? "code" : "ok"); return { step: next.code ? "code" : "ok" };
+      if (n === intl((await owner(env)).ring)) throw new t.Say("That's your own number. It has to be the other account, the one that rings you."); const { account: next, sent } = await t.begin(id, hash, `+${n}`, w); await setMeta(env, "apptele", await lockUp(env, "apptele", { id, hash })); await put(env, next, next.code ? "code" : "ok", sent); return { step: next.code ? "code" : "ok", ...sent };
     }
     if (!a) throw new t.Say("Connect the Telegram account first.");
     if (b.do === "code") { const code = String(b.code ?? "").replace(/\D/g, ""), pass = String(b.password ?? ""); if (!code && !pass) throw new t.Say("Type the code Telegram sent."); const r = await t.finish(a, code, pass, w); await put(env, r.account, r.needs ?? "ok"); return { step: r.needs ?? "ok" }; }

@@ -4,7 +4,7 @@
  */
 import { BaseTelegramClient } from "@mtcute/core/client.js";
 import { MemoryStorage, type tl } from "@mtcute/core";
-import { checkPassword, importContacts, sendCode, signIn } from "@mtcute/core/methods.js";
+import { checkPassword, importContacts, resendCode, sendCode, signIn, signInQr } from "@mtcute/core/methods.js";
 import { WebCryptoProvider, WebSocketTransport } from "@mtcute/web";
 import { intl, sha } from "./db";
 
@@ -35,14 +35,24 @@ async function using<T>(a: Pick<Account, "id" | "hash" | "session">, w: Where, f
   finally { clearTimeout(t); await Promise.race([c.destroy(), nap(3000)]).catch(() => {}); }
 }
 
+/** Where Telegram put the code, and where it would put the next one. For an app like this it is nearly always inside Telegram, not an SMS. */
+export type Sent = { via: string; next: string };
+const sent = (v: any): Sent => ({ via: String(v.type ?? "app"), next: String(v.nextType ?? "none") });
 /** Step one: Telegram sends a code to the account's own Telegram app. */
-export async function begin(id: number, hash: string, phone: string, w: Where): Promise<Account> {
-  const { v, session } = await using({ id, hash, session: "" }, w, (c) => sendCode(c as any, { phone })); return { id, hash, phone, session, ...("phoneCodeHash" in v ? { code: v.phoneCodeHash } : {}) };
+export async function begin(id: number, hash: string, phone: string, w: Where): Promise<{ account: Account; sent?: Sent }> {
+  const { v, session } = await using({ id, hash, session: "" }, w, (c) => sendCode(c as any, { phone })); return "phoneCodeHash" in v ? { account: { id, hash, phone, session, code: v.phoneCodeHash }, sent: sent(v) } : { account: { id, hash, phone, session } };
+}
+/** Asks for the same code another way, when Telegram offers one. */
+export async function again(a: Account, w: Where): Promise<{ account: Account; sent: Sent }> { const { v, session } = await using(a, w, (c) => resendCode(c as any, { phone: a.phone, phoneCodeHash: a.code! })); return { account: { ...a, session, code: v.phoneCodeHash }, sent: sent(v) }; }
+/** Signing in without a code: a phone that already has the account scans a picture, like Telegram on a computer. `code` is called again whenever the picture changes. */
+export async function scan(id: number, hash: string, w: Where, code: (url: string) => void, stop: AbortSignal): Promise<{ account: Account; needs?: "password" }> {
+  let needs: "password" | undefined, phone = ""; const { session } = await using({ id, hash, session: "" }, w, async (c) => { try { const u = await signInQr(c as any, { onUrlUpdated: code, abortSignal: stop }); phone = u.phoneNumber ? `+${u.phoneNumber}` : ""; } catch (e) { if (!/SESSION_PASSWORD_NEEDED/.test(String((e as any).text ?? e))) throw e; needs = "password"; } }, 180000);
+  return { account: { id, hash, phone, session }, needs };
 }
 /** Step two: the code, and the account's extra password if it has one. */
 export async function finish(a: Account, code: string, password: string, w: Where): Promise<{ account: Account; needs?: "password" }> {
-  let needs: "password" | undefined; const { session } = await using(a, w, async (c) => { try { if (!password) { await signIn(c as any, { phone: a.phone, phoneCodeHash: a.code!, phoneCode: code }); return; } } catch (e) { if (!/SESSION_PASSWORD_NEEDED/.test(String((e as any).text ?? e))) throw e; needs = "password"; return; } await checkPassword(c as any, password); });
-  return needs ? { account: { ...a, session }, needs } : { account: { ...a, session, code: undefined } };
+  let needs: "password" | undefined, phone = a.phone; const { session } = await using(a, w, async (c) => { try { if (!password) { await signIn(c as any, { phone: a.phone, phoneCodeHash: a.code!, phoneCode: code }); return; } } catch (e) { if (!/SESSION_PASSWORD_NEEDED/.test(String((e as any).text ?? e))) throw e; needs = "password"; return; } const u = await checkPassword(c as any, password); if (!phone && u?.phoneNumber) phone = `+${u.phoneNumber}`; });
+  return needs ? { account: { ...a, session }, needs } : { account: { ...a, session, phone, code: undefined } };
 }
 /** Finds the owner on Telegram once, by their number, and remembers them. */
 async function find(c: BaseTelegramClient, a: Account, to: string): Promise<{ n: string; id: number; key: string }> {

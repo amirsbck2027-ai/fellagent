@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 vi.mock("../worker/db", async (real) => { const m: any = await real(); return { ...m, prepare: async (env: any) => { await (env.made ??= m.build(env)); } }; });
-import { APP, world } from "./world"; import { CHROME, chrome, computer, shop } from "./computer"; import { shrink, Turn, wav } from "../web/line";
+import { APP, world } from "./world"; import { CHROME, chrome, computer, shop } from "./computer"; import { shrink, Turn, wav } from "../web/line"; import { isNo, isYes } from "../web/yes";
 let w: Awaited<ReturnType<typeof world>>, pc: ReturnType<typeof computer>, web: ReturnType<typeof chrome>, site: Awaited<ReturnType<typeof shop>>, asked: any[], plan: any[], ai: any, cookie = "";
 const say = (content: string) => ({ content }), use = (name: string, a: object) => ({ content: null, tool_calls: [{ id: "t", function: { name, arguments: JSON.stringify(a) } }] }), real = test.skipIf(!CHROME);
 beforeAll(async () => { web = chrome(); site = await shop(); }); afterAll(() => { web.stop(); site.stop(); });
@@ -46,4 +46,20 @@ test("knows when someone starts and stops talking, and is harder to interrupt th
   const got: number[] = []; let started = 0; const t = new Turn(() => started++, (p) => got.push(p.length)), f = (v: number) => new Float32Array(512).map((_, i) => v * Math.sin(i)); const feed = (v: number, n: number, his = 0) => { for (let i = 0; i < n; i++) t.push(f(v), his, true); };
   feed(0.004, 60); expect(started).toBe(0); feed(0.1, 2); feed(0.003, 20); expect(started).toBe(0); feed(0.1, 40); expect(started).toBe(1); feed(0.003, 12); feed(0.1, 10); expect(got).toHaveLength(0); feed(0.003, 30); expect(got).toHaveLength(1); expect(got[0]).toBeGreaterThan(80); feed(0.028, 20, 0.1); expect(started).toBe(1); feed(0.2, 12, 0.1); expect(started).toBe(2);
   expect(shrink(new Float32Array(48000), 48000)).toHaveLength(16000); expect(wav([new Float32Array(10)]).byteLength).toBe(64);
+});
+test("only a plain yes or no settles something", () => {
+  for (const t of ["Yes.", "yes please", "Yeah, go ahead.", "Yep, do it now!", "Okay, yes", "Do it.", "Confirm", "Sure, Fella, thank you."]) expect([t, isYes(t), isNo(t)]).toEqual([t, true, false]);
+  for (const t of ["No.", "No, thanks", "Don’t do it", "Cancel that please", "Never mind", "Okay, not now."]) expect([t, isYes(t), isNo(t)]).toEqual([t, false, true]);
+  for (const t of ["", "Okay.", "Thank you.", "Yes, but make it $26", "Yes no", "No, do it", "Don't you think yes", "yesterday", "Is it done?", "Yes and delete the menu"]) expect([t, isYes(t) && isNo(t), isYes(t) || (isNo(t) && isYes(t))]).toEqual([t, false, false]);
+});
+real("tabs sleep when nobody looks, cost nothing, and wake where they were", { timeout: 40000 }, async () => {
+  const s = await w.add({ name: "Shop", url: site.url }), web = pc.agent.web, sent: any[] = [], eye: any = { see: 2, send: (x: string) => sent.push(JSON.parse(x)), close() {}, serializeAttachment(v: any) { eye.see = v.see; }, deserializeAttachment: () => ({ see: eye.see }) }; (pc as any).eyes.push(eye); const msg = (m: object) => pc.agent.webSocketMessage(eye, JSON.stringify(m)), pics = () => sent.filter((x) => x.t === "pic").length;
+  await web.open(s, null, "/menu"); await new Promise((r) => setTimeout(r, 700)); expect(pics()).toBeGreaterThan(0); await msg({ t: "see", n: 0 }); await new Promise((r) => setTimeout(r, 400)); const n = pics(); await web.reload(web.tab()!); await new Promise((r) => setTimeout(r, 500)); expect(pics()).toBe(n); // folded away: no pictures at all
+  (web as any).touch = Date.now() - 13000; await (web as any).tick(); expect(web.live).toBe(false); const v = web.view(); expect(v).toHaveLength(1); expect(v[0]).toMatchObject({ asleep: true, name: "Shop", loading: false }); const used = w.row("select web from usage")?.web; await new Promise((r) => setTimeout(r, 1100)); expect(await web.left()).toBe(600 - used);
+  await msg({ t: "see", n: 2 }); expect(web.live).toBe(false); await msg({ t: "show", tab: v[0].id }); expect(web.live).toBe(true); expect(web.view()).toHaveLength(1); expect(web.view()[0]).toMatchObject({ id: v[0].id }); expect(web.view()[0].url).toContain("/menu"); expect(web.view()[0].asleep).toBeUndefined();
+  await web.end(true, true); expect(web.view()).toHaveLength(1); await msg({ t: "close", tab: v[0].id }); expect(web.view()).toEqual([]); await web.open(s, null, "/"); await web.end(true, true); await msg({ t: "end" }); expect(web.view()).toEqual([]);
+});
+test("looks after himself, without keeping a client's private address", async () => {
+  expect((await w.api("me")).self).toBeNull(); const s = await w.add({ name: "Fella", url: APP }); const me = (await w.api("me")).self; expect(me).toEqual({ id: s.id, key: s.pubkey }); expect(JSON.stringify(await (await w.raw("/api/me")).json())).not.toContain(s.pubkey);
+  const { fault } = await import("../worker/own"); await fault(w.env, "/r/secret-token-1", new Error("boom for mei@a.com")); const i = w.row("select * from issues"); expect(i.title).toContain("boom"); expect(JSON.stringify([i, w.rows("select * from events")])).not.toMatch(/secret-token|mei@a/); await w.tick(); expect(w.row("select heard_at from sites").heard_at).toBeGreaterThan(0);
 });

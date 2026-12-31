@@ -22,7 +22,7 @@ import { Logins } from "./logins";
 import { Did, Replay } from "./did";
 import { Forms, TaskNew, Tasks } from "./tasks";
 import { ClientEdit, ClientPage, Clients, Invoice } from "./clients";
-import { Call, Incoming } from "./call";
+import { CallHost } from "./call";
 import { FarSetup } from "./far";
 import { AlertsPage, CallSetup, PaySetup, SettingsPage } from "./settings";
 
@@ -46,9 +46,12 @@ function Tabs({ path, unread }: { path: string; unread: number }) {
 /** His browser on a page of its own. */
 function LivePage() { const live = useNow(), d = useLoad("chat").d, [pick, set] = useState(false); useEffect(() => { document.title = "Live · Fella"; }, []); return live.now.tabs.length || !d ? <><LiveView add={() => set(true)} />{pick && d && <Opener d={d} close={() => set(false)} open={async (site, login) => { set(false); try { await api("open", { site, login }); } catch (e) { toast((e as Error).message); } }} />}</> : <Page title="Live"><div class="empty"><Fella size={150} feel="rest" onTap={() => {}} /><h2 class="h2">Nothing open</h2><p class="mu">Pick a site and look around with me.</p><div class="ec"><Btn onClick={() => set(true)}>Open a site</Btn></div></div>{pick && <Opener d={d} close={() => set(false)} open={async (site, login) => { set(false); try { await api("open", { site, login }); } catch (e) { toast((e as Error).message); } }} />}</Page>; }
 
+/** Fella looks after himself too. Only once signed in, so a client's private link is never part of a report. */
+function report(me?: { id: string; key: string } | null) { if (!me || document.getElementById("self")) return; const s = document.createElement("script"); s.id = "self"; s.src = "/fella.js"; Object.assign(s.dataset, { site: me.id, key: me.key, visits: "off" }); document.head.append(s); }
+
 function App() {
   const path = usePath(), [me, set] = useState<any>(null), [off, setOff] = useState(false), [unread, setUnread] = useState(0), [wide, setWide] = useState(innerWidth >= 900);
-  const load = () => api("me").then((m) => { set(m); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
+  const load = () => api("me").then((m) => { set(m); report(m.self); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
   useEffect(() => {
     if (location.pathname.startsWith("/c/")) return; load(); const out = () => { forget(); load(); }, home = (e: Event) => { const n = (e as CustomEvent).detail.unread; setUnread(n); const nav = navigator as any; if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge()).catch(() => {}); }, size = () => setWide(innerWidth >= 900); addEventListener("signed-out", out); addEventListener("home", home); addEventListener("resize", size);
     if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.go) go(e.data.go); else if (e.data === "resubscribe") pushState().then((s) => { if (s !== "none" && s !== "blocked") pushOn().catch(() => {}); }); else dispatchEvent(new Event("fresh")); }); }
@@ -59,10 +62,10 @@ function App() {
   if (ask) return <><ClientAsk token={path.split("/")[2] ?? ""} /><Toasts /></>; if (off) return <Gone retry={load} />;
   if (!me) return null; if (!me.in) return <Welcome me={me} done={() => { set({ ...me, in: true }); load(); }} />;
   const [a, id, sub] = path.split("/").filter(Boolean), page =
-    !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? <Call /> : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : id === "browser" ? <FarSetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
+    !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? null : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : id === "browser" ? <FarSetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
     : a === "site" ? (id === "new" ? <SiteNew /> : sub === "connect" ? <Connect id={id} /> : sub === "logins" ? <Logins id={id} /> : sub === "edit" ? <SiteEdit id={id} /> : <SitePage id={id} />) : a === "client" ? (id === "new" || sub === "edit" ? <ClientEdit id={id === "new" ? "" : id} /> : <ClientPage id={id} />) : <Home />;
   const full = ["live", "alarm", "talk", "brief"].includes(a ?? ""), bar = wide || !a || ["inbox", "ask", "sites", "clients"].includes(a);
-  return <LiveBox.Provider value={live}><div class={`in-app ${full ? "bare" : ""} ${bar && !full ? "tabbed" : ""}`}><div key={path}>{page}</div>{bar && (!full || wide) && a !== "talk" && a !== "brief" && <Tabs path={path} unread={unread} />}{!full && a !== "ask" && <Dock />}<Toasts /><Asker /><Incoming /></div></LiveBox.Provider>;
+  return <LiveBox.Provider value={live}><div class={`in-app ${full ? "bare" : ""} ${bar && !full ? "tabbed" : ""}`}><div key={path}>{page}</div>{bar && (!full || wide) && a !== "talk" && a !== "brief" && <Tabs path={path} unread={unread} />}{!full && a !== "ask" && <Dock />}<Toasts /><Asker /><CallHost path={path} /></div></LiveBox.Provider>;
 }
 watchKeyboard();
 render(<App />, document.getElementById("app")!);

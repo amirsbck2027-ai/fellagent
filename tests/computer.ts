@@ -8,7 +8,7 @@ export function chrome() {
 export function computer(env: any) {
   const db = new DatabaseSync(":memory:"), kv = new Map(), eyes: any[] = [], heard: any[] = []; const sql = { exec: (q: string, ...a: any[]) => { const st = db.prepare(q), r: any = /^\s*select/i.test(q) ? st.all(...a.map((x) => (x instanceof ArrayBuffer ? new Uint8Array(x) : x))) : (st.run(...a.map((x) => (x instanceof ArrayBuffer ? new Uint8Array(x) : x))), []); r.one = () => r[0]; return r; } };
   const agent = new Agent({ storage: { sql, put: async (k: string, v: any) => kv.set(k, v), get: async (k: string) => kv.get(k), delete: async (k: string) => kv.delete(k), setAlarm: async () => {}, deleteAlarm: async () => {} }, getWebSockets: () => eyes, acceptWebSocket() {} }, env);
-  env.AGENT = { idFromName: () => 1, get: () => ({ fetch: (r: Request) => agent.fetch(r) }) }; return { agent, heard, watch: () => eyes.push({ send: (s: string) => heard.push(JSON.parse(s)), close() {} }), quiet: async () => { for (let i = 0; i < 600 && agent.busy; i++) await new Promise((r) => setTimeout(r, 25)); } };
+  env.AGENT = { idFromName: () => 1, get: () => ({ fetch: (r: Request) => agent.fetch(r) }) }; return { agent, eyes, heard, watch: () => eyes.push({ send: (s: string) => heard.push(JSON.parse(s)), close() {} }), quiet: async () => { for (let i = 0; i < 600 && agent.busy; i++) await new Promise((r) => setTimeout(r, 25)); } };
 }
 /** What the shop shows on its front page, so a test can take things away. */
 export const front = { now: "" }, brokenForm = { on: false };

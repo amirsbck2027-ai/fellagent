@@ -23,6 +23,8 @@ Notification keys, sign-in sessions and each site's keys are made by the app.
 
 ## Connecting a site
 
+Fella looks after his own app by himself: add its address, and page errors and server faults show up like any other site's.
+
 Add its address in the app and checks start straight away. The site's **Connect** page then has the code for:
 
 - **Website**: one script tag. Errors report themselves, and a form with `data-fella="message"` sends its messages.
@@ -45,9 +47,13 @@ No setup makes this risk-free. Give him accounts with only the access he needs, 
 
 Cloudflare's browser is free for 10 minutes a day (`BROWSER_MINUTES` in `wrangler.jsonc`). With a free [Kernel](https://www.kernel.sh/pricing) account connected, ordinary sites use Kernel's browser instead, and Fella stops at 75 hours a month so it stays inside the free credit. Sites that hold personal details, and PDFs, always stay on Cloudflare's.
 
+Pictures of the page are only made for what's on screen: live in the live view, a still in the small bar, none when it's folded away. When nobody is looking and he has nothing to do, his tabs go to sleep after a few seconds. They cost nothing and open again where they were.
+
 ## Talking to Fella
 
-The phone button on Home and in the chat starts a call. I talk, he answers aloud, and I can cut in. He can work on a site while we talk, but a change still needs a tap on Yes: a spoken yes approves nothing.
+The phone button on Home and in the chat starts a call. I talk, he answers aloud, and I can cut in. He can work on a site while we talk, and the call folds away while I use the rest of the app.
+
+When he asks for a yes, I can say it or tap it. Only a plain yes or no counts: anything longer goes to him as a new message, and talking over him makes him check. A change to a live site's code needs a second yes. This works in the app's own calls, not on the paid phone line.
 
 Hearing and speaking use Cloudflare's free daily AI allowance, not DeepSeek. The good voice comes first, then the phone's own, so a call isn't cut off when the allowance ends. If hearing runs out, I type and he still speaks. Sound is turned into words and not stored. The words stay in the chat.
 
@@ -55,7 +61,7 @@ Hearing and speaking use Cloudflare's free daily AI allowance, not DeepSeek. The
 
 Fella rings from his own Telegram account, which is free. Connect it in **Settings > Alerts > I call you**: the two keys come from [my.telegram.org](https://my.telegram.org/apps), signed in with that account's number. Everything typed there is encrypted with a key made from `OWNER_KEY`. He rings five minutes after a site goes down if nobody has opened the alert, three times at most for one problem and ten times a day in all. Telegram only rings: its calls can't carry his voice from here, so he also sends a link that opens a talking call in the app. If the app is already open, he rings there first.
 
-The Telegram app keys are kept after the account is disconnected, so another account can be connected without them. Keep them out of the code: anyone holding them can act as this app.
+The Telegram app keys are kept after the account is disconnected, so another account can be connected without them. Telegram sends the sign-in code inside Telegram, not by SMS. Scanning a picture with the account's phone works without a code. Keep them out of the code: anyone holding them can act as this app.
 
 ## Clients
 
