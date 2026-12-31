@@ -60,8 +60,8 @@ async function ask(env: Env, messages: Msg[], max: number, o: Opt = {}): Promise
 }
 
 /** One question with a JSON answer. It has no tools, so whatever the text in it says, nothing can happen. */
-export async function askJson(env: Env, rules: string, text: string, max: number, spent?: (micro: number) => unknown, who?: Who): Promise<any> {
-  const m = await ask(env, [{ role: "system", content: rules }, { role: "user", content: text }], max, { json: true, spent, who }), t = String(m.content ?? "").replace(/^\s*```(json)?|```\s*$/g, ""); try { const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); return j && typeof j === "object" ? j : {}; } catch { throw new Stop("DeepSeek's answer came out broken. Try again."); }
+export async function askJson(env: Env, rules: string, text: string, max: number, spent?: (micro: number) => unknown, who?: Who, pics: string[] = []): Promise<any> {
+  const m = await ask(env, [{ role: "system", content: rules }, { role: "user", content: pics.length ? [{ type: "text", text }, ...pics.map((url) => ({ type: "image_url", image_url: { url } }))] as any : text }], max, { json: true, spent, who }), t = String(m.content ?? "").replace(/^\s*```(json)?|```\s*$/g, ""); try { const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); return j && typeof j === "object" ? j : {}; } catch { throw new Stop("DeepSeek's answer came out broken. Try again."); }
 }
 
 /** What is going on with a problem, in plain words. Written once per kind of fault, then reused. */

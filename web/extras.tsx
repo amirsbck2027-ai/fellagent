@@ -1,6 +1,6 @@
 /** Talking, the daily cards, finding things, and small first-time pages. */
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Check, CircleX, CreditCard, Eye, MessageCircle, Mic, Plus, Search, Share, SquarePlus, UserPlus, X } from "lucide-preact";
+import { Store, Check, CircleX, CreditCard, Eye, MessageCircle, Mic, Plus, Search, Share, SquarePlus, UserPlus, X } from "lucide-preact";
 import { api, back, Btn, Count, date, Empty, Fav, Field, go, link, money, Page, Row, Seg, Shot, sure, toast, useLoad, Wait } from "./kit";
 import { Fella } from "./fella";
 import { useSpot } from "./nav";
@@ -44,7 +44,7 @@ const STAGES: [string, string][] = [["ask", "To ask"], ["wait", "Waiting"], ["ta
 export function LeadPage({ id }: { id: string }) {
   const { d, err, load } = useLoad("leads"), [f, set] = useState<any>(null), [edit, setEdit] = useState<string | null>(null), x = d?.leads.find((l: any) => l.id === id); if (!d) return <Page title="Shop"><Wait err={err} /></Page>; if (!x) return <Page title="Shop"><Empty title="It's gone" body="This shop isn't on your list any more." /></Page>;
   const v = f ?? x, on = (k: string) => ({ value: v[k], onInput: (e: any) => set({ ...v, [k]: e.currentTarget.value }), onChange: () => void api(`lead/${id}`, { [k]: v[k] }).then(load, (e) => toast(e.message)) });
-  return <Page title={x.name} feel="point"><Seg items={STAGES as any} value={x.stage} set={async (stage) => { await api(`lead/${id}`, { stage }); await load(); }} />
+  return <Page title={x.name} feel="point"><Seg items={STAGES as any} value={x.stage} set={async (stage) => { await api(`lead/${id}`, { stage }); await load(); }} />{x.shop && <Row icon={Store} title="What I know about them" sub="Facts, where they came from, and the draft" to={`/shop/${x.shop}`} />}
     {x.stage === "yes" ? <div style={{ marginTop: 22 }}><Btn icon={UserPlus} onClick={() => go("/client/new")}>Make them a client</Btn></div> : <div class="lmsg">{edit === null ? <button class="bub mine" aria-label={`${x.say} Change it`} onClick={() => setEdit(x.say)}>{x.say}</button> : <Field label="Your message" area value={edit} onInput={(e: any) => setEdit(e.currentTarget.value)} />}{x.phone ? <a class="btn" href={`https://wa.me/${x.phone}?text=${encodeURIComponent(edit ?? x.say)}`} target="_blank" rel="noopener" onClick={() => { void api(`lead/${id}`, { sent: true, text: edit ?? x.say }).then(load); }}><MessageCircle size={20} />Send on WhatsApp</a> : <p class="small">Add their number and I can open WhatsApp for you.</p>}</div>}
     <div style={{ marginTop: 26 }}><Field label="Who to ask" {...on("who")} /><Field label="Their WhatsApp" type="tel" {...on("phone")} /><Field label="Anything to remember" area {...on("note")} /></div>
     <Btn kind="danger" onClick={async () => { if (await sure({ title: `Remove ${x.name}?`, body: "It goes off your list.", yes: "Remove", danger: true })) { await api(`lead/${id}/delete`, {}); go("/clients?next", true); } }}>Remove</Btn></Page>;

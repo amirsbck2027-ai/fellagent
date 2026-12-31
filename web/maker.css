@@ -223,3 +223,10 @@ button.bub { text-align: left; font: inherit; font-size: 18px; line-height: 26px
 .averse { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; } .averse > div { border-radius: 26px; background: var(--fill); padding: 16px 16px 15px; min-width: 0; } .averse > div.win { background: var(--br); color: var(--on); } .averse small { display: block; font-size: 14px; line-height: 19px; opacity: .8; } .averse b { display: block; font: 600 21px/25px var(--f); letter-spacing: -.5px; margin: 12px 0 3px; overflow-wrap: anywhere; } .averse button { min-height: 44px; margin-top: 10px; padding: 0 18px; border-radius: 22px; background: var(--br); color: var(--on); font: 600 15px/20px var(--f); }
 .aver { display: inline-flex; align-items: center; gap: 6px; font: 600 14px/28px var(--f); border-radius: 14px; padding: 0 12px; background: var(--skyt); color: var(--skyi); white-space: nowrap; }
 @media (min-width: 900px) { .alog { left: 0; right: 0; max-width: 620px; margin-inline: auto; padding-inline: 16px; } }
+
+/* A photo of a shop */
+.apic { position: relative; height: clamp(170px, 30vh, 260px); border-radius: 30px; overflow: hidden; margin-bottom: 14px; background: var(--fill); }
+.apic img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; animation: apin .4s ease both; }
+@keyframes apin { from { opacity: 0; } }
+.apic .tag { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; background: #f7f4ee; color: #16161a; font: 600 15px/20px var(--f); border-radius: 22px; padding: 10px 17px; white-space: nowrap; }
+img.ltr { object-fit: cover; }

@@ -122,6 +122,15 @@ He can find shops with no website from [OpenStreetMap](https://www.openstreetmap
 
 A big job can be shared among up to three helpers. Each thing has one owner at a time (`claims`), everyone reads one sheet of facts (`facts`), and plain code checks every price, hour, name and address before you see a draft. All of them share one purse.
 
+
+## Snap a shop
+
+Clients, Leads, **Snap a shop**. Take a photo of a shop front with the phone's camera. The phone draws a smaller copy, which leaves behind the hidden place and time. Cloudflare's free picture model says where people are, the phone blurs them, and only then is the photo kept. If nobody can look for faces, you're asked if anyone is in it.
+
+One small AI question reads the name, prices and hours. They count as facts to check, never as orders. An unclear name, or two signs, means a question and never a guess. Then the free map is asked once. Your phone's place is only used if you say so, rounded to about 100 metres, and never stored.
+
+The photo stays private and can't be put on a website. A shop you don't keep is forgotten after 30 days, and "Delete everything about this shop" takes the photo, facts, draft and lead in one go. The code is in `worker/snap.ts` and `web/snap.tsx`.
+
 ## Working on it
 
 ```sh

@@ -50,7 +50,7 @@ export const RULES = `You read text about one small business and return facts as
 Return exactly these keys: {"name":"","does":"one plain sentence","famous_for":"","where":"","hours":"","how_people_buy":"","items":[{"name":"","price":"","note":""}],"their_words":["short phrases they really use"],"colours":["#rrggbb, only if the text states them"]}
 Use only what the text says. Leave a value empty when it isn't there. Never guess a price, time, address, award or review. Copy names, prices, hours and addresses letter by letter. At most 30 items and 6 phrases. No personal details of customers or reviewers.`;
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-const said = (v: unknown, n: number) => short(takeOrders(typeof v === "string" ? v.replace(/https?:\/\/\S+/g, "") : "").text.replace(/\s+/g, " "), n);
+export const said = (v: unknown, n: number) => short(takeOrders(typeof v === "string" ? v.replace(/https?:\/\/\S+/g, "") : "").text.replace(/\s+/g, " "), n);
 /** Keeps only the known fields, and only prices, times and names that really stand in the text. */
 export function sift(j: any, text: string): Record<string, any> {
   const t = flat(text), nums = (s: string) => s.match(/\d+/g) ?? [], real = (s: string) => nums(s).every((x) => text.includes(x)), o: Record<string, any> = {};

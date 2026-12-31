@@ -7,7 +7,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact
 export const ROOTS = ["/", "/inbox", "/ask", "/sites", "/clients"];
 const path = (u: string) => u.split("?")[0], isRoot = (u: string) => ROOTS.includes(path(u));
 /** Which main page a page belongs to. */
-export const family = (u: string) => { const a = path(u).split("/")[1] ?? ""; return /^(site|sites|changed|visits|make)$/.test(a) ? "/sites" : /^(client|clients|invoice|lead|waitlist)$/.test(a) ? "/clients" : /^(inbox|message|issue|activity|request)$/.test(a) ? "/inbox" : /^(ask|live|did|tasks|files|forms|talk|jobs|job|brain|fix|learned|ideas|tonight|shop)$/.test(a) ? "/ask" : "/"; };
+export const family = (u: string) => { const a = path(u).split("/")[1] ?? ""; return /^(site|sites|changed|visits|make)$/.test(a) ? "/sites" : /^(client|clients|invoice|lead|waitlist|snap)$/.test(a) ? "/clients" : /^(inbox|message|issue|activity|request)$/.test(a) ? "/inbox" : /^(ask|live|did|tasks|files|forms|talk|jobs|job|brain|fix|learned|ideas|tonight|shop)$/.test(a) ? "/ask" : "/"; };
 /** Pages that come up from the bottom and cover everything. */
 const RISE = /^\/(live|alarm|brief|talk)(\/|$)/;
 type Lay = { k: number; u: string };
