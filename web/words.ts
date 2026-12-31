@@ -1,0 +1,1 @@
+export function tellDay(day: string) { const d = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString("en-CA"); return day === d(0) ? "Today" : day === d(1) ? "Yesterday" : new Date(`${day}T12:00:00`).toLocaleDateString("en-SG", { weekday: "long", day: "numeric", month: "long" }); }

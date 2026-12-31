@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fella",
+  "main": "worker/index.ts",
+  "account_id": "64701e9d1a3471ad45ff6436f7a19e90",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/r/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "fella", "database_id": "6b379bf7-3230-410b-8530-2e744aaeec76" }],
+  "ratelimits": [
+    { "name": "LIMIT_IN", "namespace_id": "7101", "simple": { "limit": 60, "period": 60 } },
+    { "name": "LIMIT_LOGIN", "namespace_id": "7102", "simple": { "limit": 6, "period": 60 } }
+  ],
+  // One trigger does everything. Workers Free allows five for the whole account.
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "AI_MODEL": "deepseek-flash", "APP_URL": "https://fella.amirs3486j.workers.dev" },
+  "observability": { "enabled": true }
+}

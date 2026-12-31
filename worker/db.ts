@@ -1,0 +1,86 @@
+/** Everything stored, and the small helpers the rest of the worker shares. */
+export interface Env {
+  DB: any; ASSETS: { fetch(r: Request): Promise<Response> };
+  LIMIT_IN?: { limit(o: { key: string }): Promise<{ success: boolean }> }; LIMIT_LOGIN?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string;
+}
+export type Level = "critical" | "important" | "normal";
+export type Site = {
+  id: string; name: string; url: string; private: number; level: "all" | "important" | "down" | "off"; muted_until: number; every: number; keyword: string; extra_url: string; link: string;
+  vercel_project: string; vercel_team: string; secret: string; pubkey: string; state: "new" | "up" | "slow" | "down"; fails: number; slows: number; slow_ms: number;
+  last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
+  web_day: string; web_n: number; client_id: string | null; created_at: number;
+};
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true };
+
+export const SCHEMA = [
+  `create table if not exists meta (k text primary key, v text not null)`,
+  `create table if not exists sites (id text primary key, name text not null, url text not null, private integer not null default 0, level text not null default 'all', muted_until integer not null default 0, every integer not null default 5, keyword text not null default '', extra_url text not null default '', link text not null default '', vercel_project text not null default '', vercel_team text not null default '', secret text not null, pubkey text not null, state text not null default 'new', fails integer not null default 0, slows integer not null default 0, slow_ms integer not null default 3000, last_at integer not null default 0, last_ms integer not null default 0, last_code integer not null default 0, last_error text not null default '', down_since integer not null default 0, heard_at integer not null default 0, beat_at integer not null default 0, cert_at integer not null default 0, domain_at integer not null default 0, facts_at integer not null default 0, deploy_id text not null default '', deploy_state text not null default '', deploy_at integer not null default 0, web_day text not null default '', web_n integer not null default 0, client_id text, created_at integer not null)`,
+  `create table if not exists checks (site_id text not null, at integer not null, ms integer not null, ok integer not null, primary key (site_id, at)) without rowid`,
+  `create table if not exists days (site_id text not null, day text not null, n integer not null default 0, ok integer not null default 0, ms integer not null default 0, worst integer not null default 0, primary key (site_id, day)) without rowid`,
+  `create table if not exists events (id integer primary key, site_id text, kind text not null, level text not null, title text not null, body text not null default '', who text not null default '', contact text not null default '', link text not null default '', n integer not null default 1, at integer not null, issue_id integer, read integer not null default 0, ref text)`,
+  `create index if not exists events_at on events (at)`,
+  `create index if not exists events_site on events (site_id, at)`,
+  `create index if not exists events_kind on events (kind, at)`,
+  `create unique index if not exists events_ref on events (site_id, ref) where ref is not null`,
+  `create table if not exists issues (id integer primary key, site_id text not null, kind text not null, print text not null, title text not null, detail text not null default '', place text not null default '', n integer not null default 1, first_at integer not null, last_at integer not null, state text not null default 'open', notified_at integer not null default 0, explain text not null default '', unique (site_id, print))`,
+  `create index if not exists issues_state on issues (state, last_at)`,
+  `create table if not exists pushed (k text primary key, at integer not null)`,
+  `create table if not exists held (id integer primary key, k text not null, title text not null, body text not null, url text not null, n integer not null, after integer not null)`,
+  `create table if not exists subs (endpoint text primary key, p256dh text not null, auth text not null, label text not null, at integer not null, fails integer not null default 0)`,
+  `create table if not exists sessions (hash text primary key, label text not null, at integer not null, seen integer not null)`,
+  `create table if not exists passkeys (id text primary key, key text not null, label text not null, at integer not null)`,
+  `create table if not exists challenges (c text primary key, exp integer not null)`,
+  `create table if not exists clients (id text primary key, name text not null, person text not null default '', email text not null default '', phone text not null default '', price integer not null default 0, cycle text not null default 'month', paid integer not null default 0, renews text not null default '', notes text not null default '', token text not null, created_at integer not null)`,
+  `create table if not exists chats (id integer primary key, role text not null, text text not null, at integer not null, free integer not null default 0, action_id integer)`,
+  `create table if not exists actions (id integer primary key, type text not null, target text not null, hours integer not null default 0, say text not null, state text not null default 'waiting', result text not null default '', at integer not null)`,
+  `create table if not exists usage (day text primary key, calls integer not null default 0, tin integer not null default 0, hit integer not null default 0, tout integer not null default 0, micro integer not null default 0)`,
+  `create table if not exists cache (k text primary key, v text not null, at integer not null)`,
+  `create table if not exists summaries (day text primary key, text text not null, at integer not null)`,
+];
+const VERSION = "1";
+let ready: Promise<void> | null = null;
+/** Creates the tables on first use, so a deploy never needs a separate database step. */
+export function prepare(env: Env): Promise<void> {
+  return (ready ??= (async () => {
+    try { if ((await env.DB.prepare("select v from meta where k = 'schema'").first("v")) === VERSION) return; } catch {}
+    await env.DB.batch([...SCHEMA.map((s) => env.DB.prepare(s)), env.DB.prepare("insert or replace into meta (k, v) values ('schema', ?)").bind(VERSION)]);
+  })().catch((e) => { ready = null; throw e; }));
+}
+
+export const all = async <T = any>(env: Env, sql: string, ...a: unknown[]): Promise<T[]> => (await env.DB.prepare(sql).bind(...a).all()).results;
+export const one = <T = any>(env: Env, sql: string, ...a: unknown[]): Promise<T | null> => env.DB.prepare(sql).bind(...a).first();
+export const run = (env: Env, sql: string, ...a: unknown[]): Promise<{ meta: { changes: number; last_row_id: number } }> => env.DB.prepare(sql).bind(...a).run();
+
+export async function settings(env: Env): Promise<Settings> { const v = await one<{ v: string }>(env, "select v from meta where k = 'settings'"); return { ...DEFAULTS, ...(v ? JSON.parse(v.v) : {}) }; }
+
+const fmts = new Map<string, Intl.DateTimeFormat>();
+const fmt = (tz: string) => { let f = fmts.get(tz); if (!f) fmts.set(tz, (f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }))); return f; };
+/** The owner's local date and time. */
+export function local(at: number, tz: string) { const p = Object.fromEntries(fmt(tz).formatToParts(at).map((x) => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour, minute: +p.minute }; }
+/** When the owner's current day began. */
+export function dayStart(at: number, tz: string) { const { hour, minute } = local(at, tz); return Math.floor(at / 60000) * 60000 - (hour * 60 + minute) * 60000; }
+export const isQuiet = (s: Settings, hour: number) => s.quiet && s.quietFrom !== s.quietTo && (s.quietFrom < s.quietTo ? hour >= s.quietFrom && hour < s.quietTo : hour >= s.quietFrom || hour < s.quietTo);
+
+export const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
+const enc = new TextEncoder();
+export const bytes = (s: string) => enc.encode(s);
+export const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, "0")).join("");
+export const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+export const sha = async (s: string | Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", (typeof s === "string" ? bytes(s) : s) as BufferSource));
+export const token = (n = 24) => b64u(crypto.getRandomValues(new Uint8Array(n)));
+export async function hmac(secret: string, text: string) { const k = await crypto.subtle.importKey("raw", bytes(secret) as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); return hex(await crypto.subtle.sign("HMAC", k, bytes(text) as BufferSource)); }
+/** Compares hashes, so timing says nothing about where two values differ. */
+export async function same(a: string, b: string) { const [x, y] = await Promise.all([sha(a), sha(b)]); let d = 0; for (let i = 0; i < 32; i++) d |= x[i] ^ y[i]; return d === 0; }
+
+export const short = (s: unknown, n: number) => { const t = String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f]/g, "").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+/** Only web, mail and phone links may be stored; anything else becomes empty. */
+export const safeUrl = (s: unknown) => { try { const u = new URL(String(s)); return u.protocol === "https:" || u.protocol === "http:" ? u.href : ""; } catch { return ""; } };
+/** Takes personal details and keys out of text before it is kept as an error or shown to the AI. */
+export const scrub = (s: string) => s
+  .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[key]").replace(/\b(sk|pk|rk|sb|ghp|gho|xox[abp]|whsec|re)[-_][\w-]{12,}/g, "[key]").replace(/\bBearer\s+\S+/gi, "Bearer [key]")
+  .replace(/([?&](?:token|key|code|secret|password|email|phone|name)=)[^&\s"']+/gi, "$1[hidden]").replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]").replace(/\b[STFGM]\d{7}[A-Z]\b/gi, "[id]").replace(/(?<![\w.:])\+?\d(?:[ -]?\d){7,14}(?![\w.:])/g, "[number]");
+export const plural = (n: number, a: string, b = a + "s") => `${n} ${n === 1 ? a : b}`;
+export const ago = (ms: number) => { const m = Math.max(1, Math.round(ms / MIN)); return m < 60 ? plural(m, "minute") : m < 2880 ? plural(Math.round(m / 60), "hour") : plural(Math.round(m / 1440), "day"); };

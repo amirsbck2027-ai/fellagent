@@ -1,0 +1,111 @@
+/** The part that never sleeps. Runs every minute from one cron trigger, in plain code. */
+import { ago, all, DAY, local, MIN, one, run, settings, type Env, type Site } from "./db";
+import { flush, notify, tidy } from "./notify";
+import { raise, settle } from "./ingest";
+import { summary } from "./ai";
+
+export const REASON = (code: number, err: string) => err === "timeout" ? "It took longer than 15 seconds to answer." : err === "keyword" ? "It opened, but the words it should show are missing." : err === "extra" ? "The page opens, but the service behind it isn't answering." : code >= 500 ? `Its server answered with error ${code}.` : code === 404 ? "The page is gone (404)." : code === 401 || code === 403 ? `It's refusing visitors (${code}).` : code >= 400 ? `It answered with error ${code}.` : "It can't be reached at all.";
+export async function probe(site: Pick<Site, "url" | "keyword" | "extra_url">) {
+  const t = Date.now(), get = (u: string) => fetch(u, { redirect: "follow", signal: AbortSignal.timeout(15000), headers: { "user-agent": "Fella/1.0 (uptime check)", "cache-control": "no-cache" } });
+  try {
+    const r = await get(site.url), ms = Date.now() - t; if (r.status >= 400) { r.body?.cancel(); return { ok: false, ms, code: r.status, err: "status" }; }
+    if (site.keyword) { if (!(await r.text()).includes(site.keyword)) return { ok: false, ms, code: r.status, err: "keyword" }; } else r.body?.cancel();
+    if (site.extra_url) { try { const x = await get(site.extra_url); x.body?.cancel(); if (x.status >= 500) return { ok: false, ms, code: x.status, err: "extra" }; } catch { return { ok: false, ms, code: 0, err: "extra" }; } }
+    return { ok: true, ms, code: r.status, err: "" };
+  } catch (e) { return { ok: false, ms: Date.now() - t, code: 0, err: (e as Error).name === "TimeoutError" ? "timeout" : "unreachable" }; }
+}
+/** One bad answer is checked again a minute later. Two in a row is an outage. */
+export async function check(env: Env, site: Site, tz: string, now = Date.now(), p?: Awaited<ReturnType<typeof probe>>) {
+  p ??= await probe(site); const fails = p.ok ? 0 : site.fails + 1, slows = p.ok && p.ms > site.slow_ms ? site.slows + 1 : 0, was = site.state;
+  const state: Site["state"] = !p.ok ? (fails >= 2 ? "down" : was) : slows >= 3 ? "slow" : "up", since = state === "down" ? site.down_since || now - MIN : 0, why = p.ok ? "" : REASON(p.code, p.err);
+  await env.DB.batch([
+    env.DB.prepare("update sites set state = ?, fails = ?, slows = ?, last_at = ?, last_ms = ?, last_code = ?, last_error = ?, down_since = ? where id = ?").bind(state, fails, slows, now, p.ms, p.code, why, since, site.id),
+    env.DB.prepare("insert or replace into checks (site_id, at, ms, ok) values (?, ?, ?, ?)").bind(site.id, now, p.ms, p.ok ? 1 : 0),
+    env.DB.prepare("insert into days (site_id, day, n, ok, ms, worst) values (?1, ?2, 1, ?3, ?4, ?4) on conflict (site_id, day) do update set n = n + 1, ok = ok + excluded.ok, ms = ms + excluded.ms, worst = max(worst, excluded.worst)").bind(site.id, local(now, tz).day, p.ok ? 1 : 0, p.ok ? p.ms : 0),
+  ]);
+  const log = (kind: string, level: string, title: string, issue: number | null) => run(env, "insert into events (site_id, kind, level, title, at, issue_id, read) values (?, ?, ?, ?, ?, ?, 1)", site.id, kind, level, title, now, issue);
+  if (state === "down" && was !== "down") {
+    const i = await raise(env, site, { kind: "down", print: "down", title: `${site.name} is down`, detail: why }, now); await log("down", "critical", why, i.id);
+    await notify(env, { site, kind: "down", level: "critical", title: `${site.name} is down`, body: why, url: `/issue/${i.id}` }, now);
+  } else if (was === "down" && state !== "down") {
+    const gone = ago(now - site.down_since); await settle(env, site.id, "down"); await log("up", "critical", `Back after ${gone}`, null);
+    await notify(env, { site, kind: "up", level: "critical", title: `${site.name} is back`, body: `It was down for about ${gone}.`, url: `/site/${site.id}` }, now);
+  }
+  if (state === "slow" && was !== "slow") {
+    const i = await raise(env, site, { kind: "slow", print: "slow", title: `${site.name} is slow`, detail: `Three checks in a row took over ${site.slow_ms / 1000} seconds.` }, now); await log("slow", "important", `Took ${(p.ms / 1000).toFixed(1)} seconds to open`, i.id);
+    if (i.fresh) await notify(env, { site, kind: "slow", level: "important", title: `${site.name} is slow`, body: `It took ${(p.ms / 1000).toFixed(1)} seconds to open, three times in a row.`, url: `/issue/${i.id}` }, now);
+  } else if (was === "slow" && state === "up") await settle(env, site.id, "slow");
+  return { ...p, state };
+}
+
+const vercel = (env: Env, path: string, site: Site, init?: RequestInit) => fetch(`https://api.vercel.com${path}${site.vercel_team ? `${path.includes("?") ? "&" : "?"}teamId=${encodeURIComponent(site.vercel_team)}` : ""}`, { ...init, headers: { authorization: `Bearer ${env.VERCEL_TOKEN}`, "content-type": "application/json" }, signal: AbortSignal.timeout(10000) });
+export async function deploys(env: Env, site: Site, limit = 10): Promise<any[]> { const r = await vercel(env, `/v6/deployments?projectId=${encodeURIComponent(site.vercel_project)}&target=production&limit=${limit}`, site); if (!r.ok) throw new Error(`Vercel answered ${r.status}`); return ((await r.json()) as any).deployments ?? []; }
+async function watchDeploy(env: Env, site: Site, now: number) {
+  const [d] = await deploys(env, site, 1); if (!d) return; const state = String(d.state ?? d.readyState); if (d.uid === site.deploy_id && state === site.deploy_state) return;
+  await run(env, "update sites set deploy_id = ?, deploy_state = ?, deploy_at = ? where id = ?", d.uid, state, d.created, site.id);
+  const what = String(d.meta?.githubCommitMessage ?? "").split("\n")[0].slice(0, 120), put = (title: string, level: string, issue: number | null) => run(env, "insert into events (site_id, kind, level, title, body, link, at, issue_id, read) values (?, 'deploy', ?, ?, ?, ?, ?, ?, 1)", site.id, level, title, what, d.inspectorUrl ?? "", now, issue);
+  if (state === "ERROR") {
+    const i = await raise(env, site, { kind: "deploy", print: "deploy", title: `A new version of ${site.name} failed to go live`, detail: what && `The change was: ${what}`, place: d.inspectorUrl ?? "" }, now); await put("New version failed", "important", i.id);
+    await notify(env, { site, kind: "deploy", level: "important", title: `${site.name}: new version failed`, body: "Visitors still see the last good one.", url: `/issue/${i.id}` }, now);
+  } else if (state === "READY") { await settle(env, site.id, "deploy"); if (site.deploy_id) await put("New version live", "normal", null); }
+}
+/** Puts the last good version back, or builds the current one again. Only ever called after the owner said yes. */
+export async function act(env: Env, site: Site, what: "redeploy" | "rollback") {
+  if (!env.VERCEL_TOKEN) throw new Error("Add VERCEL_TOKEN first."); if (!site.vercel_project) throw new Error("This site has no Vercel project set.");
+  const good = (await deploys(env, site, 20)).filter((d) => (d.state ?? d.readyState) === "READY"), d = good[what === "rollback" ? 1 : 0]; if (!d) throw new Error("There's no earlier good version to use.");
+  const r = what === "rollback" ? await vercel(env, `/v1/projects/${encodeURIComponent(site.vercel_project)}/rollback/${d.uid}`, site, { method: "POST" }) : await vercel(env, "/v13/deployments?forceNew=1", site, { method: "POST", body: JSON.stringify({ name: d.name, deploymentId: d.uid, target: "production" }) });
+  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as any)?.error?.message ?? `Vercel answered ${r.status}`);
+  return what === "rollback" ? "The version before is live again." : "A fresh build has started.";
+}
+
+const SHARED = /\.(vercel\.app|workers\.dev|pages\.dev|netlify\.app|github\.io|web\.app|onrender\.com|fly\.dev|framer\.website|webflow\.io|myshopify\.com)$/;
+/** When the site's certificate and web address run out. Shared addresses like vercel.app are looked after by their owner. */
+async function facts(env: Env, site: Site, now: number) {
+  const host = new URL(site.url).hostname; let cert = 0, domain = 0;
+  if (!SHARED.test(host)) {
+    const get = async (u: string) => { const r = await fetch(u, { signal: AbortSignal.timeout(12000), headers: { accept: "application/json" } }); if (!r.ok) throw new Error(String(r.status)); return r.json() as any; };
+    try { const l = await get(`https://api.certspotter.com/v1/issuances?domain=${host}&include_subdomains=false&match_wildcards=true`); cert = Math.max(0, ...l.filter((x: any) => !x.revoked).map((x: any) => Date.parse(x.not_after))); } catch { cert = site.cert_at; }
+    const p = host.split("."), names = [p.slice(-2).join("."), ...(p.length > 2 ? [p.slice(-3).join(".")] : [])];
+    for (const name of names.reverse()) try { const e = (await get(`https://rdap.org/domain/${name}`)).events?.find((x: any) => x.eventAction === "expiration"); if (e) { domain = Date.parse(e.eventDate); break; } } catch { domain = site.domain_at; }
+  }
+  await run(env, "update sites set cert_at = ?, domain_at = ?, facts_at = ? where id = ?", cert, domain, now, site.id);
+  for (const [kind, at, days, title, detail] of [["cert", cert, 10, "The security certificate runs out soon", "It normally renews by itself. If it hasn't by now, look at the hosting settings."], ["domain", domain, 30, "The web address needs renewing", "Renew it where it was bought, or the site goes offline."]] as const) {
+    if (!at || at - now > days * DAY) { await settle(env, site.id, kind); continue; }
+    const left = at > now ? `${Math.ceil((at - now) / DAY)} days left` : "it has already run out", i = await raise(env, site, { kind, print: kind, title: `${title} (${left})`, detail }, now);
+    if (i.fresh) await notify(env, { site, kind, level: "important", title: `${site.name}: ${left}`, body: `${title}.`, url: `/issue/${i.id}` }, now);
+  }
+}
+/** A connected site checks in every ten minutes even when nothing happens. Silence means its database or server has stopped. */
+async function silence(env: Env, now: number) {
+  for (const s of await all<Site>(env, "select * from sites where beat_at > 0 and beat_at < ? and id not in (select site_id from issues where print = 'silent' and state = 'open') limit 5", now - 35 * MIN)) {
+    const i = await raise(env, s, { kind: "silent", print: "silent", title: `${s.name} has gone quiet`, detail: "It normally checks in every ten minutes. Its database may be paused or its schedule may have stopped, so new messages and errors aren't reaching you." }, now);
+    await notify(env, { site: s, kind: "silent", level: "important", title: `${s.name} has gone quiet`, body: "Its database hasn't checked in for over half an hour.", url: `/issue/${i.id}` }, now);
+  }
+}
+async function renewals(env: Env, today: string, now: number) {
+  const soon = new Date(Date.parse(today) + 7 * DAY).toISOString().slice(0, 10);
+  for (const c of await all(env, "select id, name, renews from clients where renews <> '' and renews in (?, ?)", today, soon)) await notify(env, { kind: `renew-${c.id}`, level: "normal", title: `${c.name} renews ${c.renews === today ? "today" : "in a week"}`, body: "Open the client to see the price and whether they've paid.", url: `/client/${c.id}` }, now);
+  // A new month or year has to be paid for again.
+  await run(env, "update clients set paid = 0, renews = date(renews, case cycle when 'year' then '+1 year' else '+1 month' end) where renews <> '' and renews <= ? and cycle <> 'once'", today);
+}
+async function prune(env: Env, now: number, tz: string) {
+  await env.DB.batch([
+    env.DB.prepare("delete from checks where at < ?").bind(now - 8 * DAY), env.DB.prepare("delete from days where day < ?").bind(local(now - 400 * DAY, tz).day), env.DB.prepare("delete from events where at < ? and kind not in ('message', 'payment')").bind(now - 180 * DAY), env.DB.prepare("delete from events where at < ?").bind(now - 400 * DAY),
+    env.DB.prepare("update issues set state = 'fixed' where state = 'open' and kind in ('error', 'urgent') and last_at < ?").bind(now - 7 * DAY), env.DB.prepare("delete from issues where last_at < ?").bind(now - 180 * DAY), env.DB.prepare("delete from sessions where seen < ?").bind(now - 90 * DAY), env.DB.prepare("delete from challenges where exp < ?").bind(now), env.DB.prepare("delete from cache where at < ?").bind(now - 30 * DAY), env.DB.prepare("delete from chats where at < ?").bind(now - 60 * DAY),
+  ]); await tidy(env, now);
+}
+/** Everything that happens in one minute. Each part fails on its own, so one bad site can't stop the rest. */
+export async function minute(env: Env, now = Date.now()) {
+  const s = await settings(env), t = local(now, s.tz), m = Math.floor(now / MIN), safe = (name: string, p: () => Promise<unknown>) => p().catch((e) => console.error(name, String(e)));
+  await run(env, "insert or replace into meta (k, v) values ('beat', ?)", String(now));
+  // Free plan: 50 outside requests a minute. Twelve sites (24 at most) leaves room for the rest.
+  const due = await all<Site>(env, "select * from sites where last_at = 0 or fails = 1 or last_at <= ? - every * 60000 + 20000 order by last_at limit 12", now);
+  await Promise.all(due.map((x) => safe(`check ${x.id}`, () => check(env, x, s.tz, now))));
+  if (env.VERCEL_TOKEN && m % 3 === 0) for (const x of await all<Site>(env, "select * from sites where vercel_project <> '' order by id limit 6 offset ?", (Math.floor(m / 3) * 6) % Math.max(6, Math.ceil((await one<{ n: number }>(env, "select count(*) n from sites where vercel_project <> ''"))!.n / 6) * 6))) await safe(`deploy ${x.id}`, () => watchDeploy(env, x, now));
+  if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
+  if (m % 5 === 0) await safe("silence", () => silence(env, now));
+  await safe("flush", () => flush(env, now));
+  if (s.summary && t.hour === s.summaryHour && t.minute < 10 && !(await one(env, "select 1 from summaries where day = ?", t.day))) await safe("summary", () => summary(env, t.day, now));
+  if (t.hour === 10 && t.minute === 0) await safe("renewals", () => renewals(env, t.day, now));
+  if (t.hour === 4 && t.minute === 0) await safe("prune", () => prune(env, now, s.tz));
+}

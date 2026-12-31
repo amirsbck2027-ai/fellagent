@@ -1,0 +1,41 @@
+# Every push to the default branch is checked, then goes live. "Run workflow" does the same by hand, for after a key changes.
+name: Deploy
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-${{ github.ref }}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LIVE: ${{ github.ref_name == github.event.repository.default_branch }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Go live
+        if: env.LIVE == 'true'
+        env:
+          OWNER_KEY: ${{ secrets.OWNER_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::Checked, but not live yet. Add CLOUDFLARE_API_TOKEN in Settings > Secrets and variables > Actions, then run this again."
+            exit 0
+          fi
+          file="$RUNNER_TEMP/keys.json"; trap 'rm -f "$file"' EXIT
+          node -e 'const k={};for(const n of ["OWNER_KEY","DEEPSEEK_API_KEY","VERCEL_TOKEN"])if(process.env[n])k[n]=process.env[n].trim();require("fs").writeFileSync(process.argv[1],JSON.stringify(k),{mode:0o600})' "$file"
+          npx wrangler deploy --secrets-file "$file"
+          url=$(node -p 'require("fs").readFileSync("wrangler.jsonc","utf8").match(/"APP_URL": "([^"]+)"/)[1]')
+          for i in $(seq 12); do got=$(curl -s -m 10 "$url/api/me" || true); case "$got" in *'"ready"'*) break;; esac; sleep 5; done
+          case "$got" in *'"ready"'*) ;; *) echo "::error::It deployed, but $url isn't answering yet."; exit 1;; esac
+          case "$got" in *'"ready":true'*) echo "Live at $url" | tee -a "$GITHUB_STEP_SUMMARY";; *) echo "::warning::Live at $url, but nobody can sign in. Add OWNER_KEY with at least 12 characters, then run this again.";; esac

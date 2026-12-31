@@ -1,0 +1,32 @@
+import { useState } from "preact/hooks";
+import { Pencil, Plus } from "lucide-preact";
+import { api, Btn, copy, date, Empty, Facts, Field, go, host, IB, money, Page, Row, Section, sure, toast, Toggle, useLoad, Wait } from "./kit";
+const PER: Record<string, string> = { once: "one time", month: "a month", year: "a year" };
+export function Clients() {
+  const { d, err } = useLoad("home", 60000), l: any[] = d?.clients ?? [], owed = l.filter((c) => !c.paid && c.price), monthly = l.reduce((n, c) => n + (c.cycle === "month" ? c.price : c.cycle === "year" ? c.price / 12 : 0), 0);
+  return <Page tab title="Clients" right={<IB icon={Plus} label="Add a client" onClick={() => go("/client/new")} />}>{!d ? <Wait err={err} /> : !l.length ? <Empty title="No clients yet" body="Keep each client's contact, price and renewal date here. They can get a monthly report from you too."><Btn onClick={() => go("/client/new")}>Add a client</Btn></Empty> : <>
+    <div class="tally" style={{ marginTop: 14 }}><div><b>{money(Math.round(monthly))}</b><span>Every month</span></div><div><b>{money(owed.reduce((n, c) => n + c.price, 0))}</b><span>Still to be paid</span></div></div>
+    <div style={{ marginTop: 10 }}>{l.map((c) => <Row key={c.id} to={`/client/${c.id}`} title={c.name} sub={c.renews ? `Renews ${date(c.renews)}` : c.cycle === "once" ? "One-time" : undefined} amount={c.price ? money(c.price) : ""} right={c.price ? <span class={c.paid ? "good" : "bad"}>{c.paid ? "Paid" : "Not paid"}</span> as any : ""} />)}</div></>}</Page>;
+}
+export function ClientPage({ id }: { id: string }) {
+  const { d, err, load } = useLoad(`client/${id}`); if (!d) return <Page title="Client"><Wait err={err} /></Page>; const c = d.client, last = new Date(); last.setDate(0); const lastMonth = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, "0")}`, name = last.toLocaleDateString("en-SG", { month: "long" });
+  const share = async () => { const url = `${d.report}?m=${lastMonth}`; if (navigator.share) try { await navigator.share({ title: `${c.name}, ${name}`, url }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } await copy(url, "Link copied"); };
+  return <Page title={c.name} right={<IB icon={Pencil} label="Edit client" onClick={() => go(`/client/${id}/edit`)} />}>
+    {c.price > 0 && <Row title={`${money(c.price)} ${PER[c.cycle]}`} sub={c.paid ? "Paid" : "Not paid yet"} tone={c.paid ? "good" : "bad"} right={<Toggle on={!!c.paid} label="Paid" set={async (paid) => { await api(`client/${id}`, { paid }); await load(); }} />} />}
+    <Facts rows={[c.person && ["Contact", c.person], c.email && ["Email", <a href={`mailto:${c.email}`}>{c.email}</a>], c.phone && ["Phone", <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a>], c.renews && ["Renews", date(c.renews)]]} />
+    {c.notes && <p class="pre mu" style={{ marginTop: 16 }}>{c.notes}</p>}
+    <Section title="Websites">{d.sites.length ? d.sites.map((s: any) => <Row key={s.id} to={`/site/${s.id}`} left={<span class={`dot ${s.state === "down" ? "red" : s.state === "slow" ? "amber" : s.state === "new" ? "" : "green"}`} />} title={s.name} sub={host(s.url)} />) : <p class="mu">None linked. Edit the client to choose one.</p>}</Section>
+    <Section title="Monthly report"><p class="mu" style={{ marginBottom: 14 }}>A page with uptime, speed and what came in. Anyone with the link can open it, and nobody can find it without one.</p><div class="two"><Btn onClick={share}>Send {name}'s</Btn><a class="btn ghost" href={d.report} target="_blank" rel="noopener">Look at it</a></div><button class="tx" style={{ marginTop: 8 }} onClick={async () => { if (await sure({ title: "Make a new link?", body: "Links you've already sent stop working.", yes: "Make a new link", danger: true })) { await api(`client/${id}/newlink`, {}); await load(); toast("New link ready"); } }}>Make a new link</button></Section>
+  </Page>;
+}
+export function ClientEdit({ id }: { id: string }) {
+  const { d, err } = useLoad(id ? `client/${id}` : "me"), home = useLoad("home").d, [f, set] = useState<any>(null), [bad, setBad] = useState(""); if (!d || !home) return <Page title="Client"><Wait err={err} /></Page>;
+  const v = f ?? (id ? { ...d.client, price: d.client.price ? String(d.client.price / 100) : "", sites: d.sites.map((s: any) => s.id) } : { name: "", person: "", email: "", phone: "", price: "", cycle: "month", renews: "", notes: "", sites: [] }), on = (k: string) => ({ value: v[k], onInput: (e: any) => set({ ...v, [k]: e.currentTarget.value }) });
+  return <Page title={id ? "Edit client" : "Add a client"} foot={<Btn disabled={!v.name.trim()} onClick={async () => { try { const { name, person, email, phone, price, cycle, renews, notes, sites } = v, r = await api(id ? `client/${id}` : "client", { name, person, email, phone, price: price || 0, cycle, renews, notes, sites }); toast("Saved"); if (id) history.back(); else go(`/client/${r.id}`, true); } catch (e) { setBad((e as Error).message); } }}>Save</Btn>}>
+    <Field label="Business" {...on("name")} /><Field label="Contact person" autocomplete="off" {...on("person")} /><Field label="Email" type="email" autocomplete="off" {...on("email")} /><Field label="Phone" type="tel" autocomplete="off" hint="With the country code if it isn't Singapore." {...on("phone")} />
+    <Section title="Price"><div class="two"><Field label="Amount ($)" inputMode="decimal" {...on("price")} /><Field label="Paid" {...on("cycle")}><option value="month">Monthly</option><option value="year">Yearly</option><option value="once">One time</option></Field></div><Field label="Next renewal" type="date" hint="I'll remind you a week before and on the day." {...on("renews")} /></Section>
+    {home.sites.length > 0 && <Section title="Websites">{home.sites.map((s: any) => <Row key={s.id} title={s.name} sub={host(s.url)} right={<Toggle on={v.sites.includes(s.id)} label={s.name} set={(x) => set({ ...v, sites: x ? [...v.sites, s.id] : v.sites.filter((y: string) => y !== s.id) })} />} />)}</Section>}
+    <Field label="Notes" area {...on("notes")} />{bad && <p class="err" role="alert">{bad}</p>}
+    {id && <div style={{ marginTop: 32 }}><Btn kind="danger" onClick={async () => { if (await sure({ title: `Remove ${d.client.name}?`, body: "Their details and report link are deleted. Their websites stay.", yes: "Remove", danger: true })) { await api(`client/${id}/delete`, {}); go("/clients", true); toast("Removed"); } }}>Remove this client</Btn></div>}
+  </Page>;
+}
