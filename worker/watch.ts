@@ -2,7 +2,8 @@
 import { oldSessions } from "./locked/auth"; import { oldCards } from "./locked/cards";
 import { askGitHub, wasGone } from "./lookout";
 import { makerMinute } from "./maker";
-import { jobTick, oldJobs } from "./jobs";
+import { jobTick, nightTold, oldJobs } from "./jobs";
+import { oldShops } from "./shops";
 import { oldBot } from "./bot";
 import { pickFix, watchFixes } from "./heal";
 import { betterAtNight, endWatch } from "./ways";
@@ -118,7 +119,7 @@ async function prune(env: Env, now: number, tz: string) {
   await env.DB.batch([
     env.DB.prepare("delete from checks where at < ?").bind(now - 8 * DAY), env.DB.prepare("delete from days where day < ?").bind(local(now - 400 * DAY, tz).day), env.DB.prepare("delete from events where at < ? and kind not in ('message', 'payment')").bind(now - 180 * DAY), env.DB.prepare("delete from events where at < ?").bind(now - 400 * DAY), env.DB.prepare("delete from events where kind = 'message' and at < ? and site_id in (select site_id from makes where site_id <> '')").bind(now - 90 * DAY),
     env.DB.prepare("update issues set state = 'fixed' where state = 'open' and kind in ('error', 'urgent') and last_at < ?").bind(now - 7 * DAY), env.DB.prepare("delete from issues where last_at < ?").bind(now - 180 * DAY), oldSessions(env, now), env.DB.prepare("delete from challenges where exp < ?").bind(now), env.DB.prepare("delete from cache where at < ?").bind(now - 30 * DAY), env.DB.prepare("delete from chats where at < ?").bind(now - 60 * DAY), env.DB.prepare("delete from calls where at < ?").bind(now - 30 * DAY), ...oldCards(env, now), oldLedger(env, now - 40 * DAY),
-  ]); await oldJobs(env, now); await oldDrops(env, now); await oldBot(env, now); if (env.AGENT) for (const f of [...(await all(env, "select id from files where at < ? and by not in ('pic', 'make', 'draft') limit 40", now - 90 * DAY)), ...(await stalePics(env, now)).map((id) => ({ id }))]) await agent(env, `/file/${f.id}`, { method: "DELETE" }); if (env.AGENT) await tell(env, "/maker", { do: "wipe", now }).catch((e) => console.error("wipe", String(e))); await oldVoice(env); await tidy(env, now);
+  ]); await oldJobs(env, now); await oldShops(env, now); await oldDrops(env, now); await oldBot(env, now); if (env.AGENT) for (const f of [...(await all(env, "select id from files where at < ? and by not in ('pic', 'make', 'draft') limit 40", now - 90 * DAY)), ...(await stalePics(env, now)).map((id) => ({ id }))]) await agent(env, `/file/${f.id}`, { method: "DELETE" }); if (env.AGENT) await tell(env, "/maker", { do: "wipe", now }).catch((e) => console.error("wipe", String(e))); await oldVoice(env); await tidy(env, now);
 }
 /** Tasks the owner asked for at a set hour. One at a time, so each gets its turn within the hour. */
 async function routines(env: Env, t: { day: string; hour: number }, now: number) {
@@ -153,6 +154,7 @@ export async function minute(env: Env, now = Date.now()) {
   if (t.hour === 4 && t.minute === 20) await safe("visits", () => forgetVisits(env, s.tz, now));
   // These two can take most of a minute, so everything else goes first.
   if (s.heals && m % 4 === 1) { await safe("fixes", () => watchFixes(env, now)); await safe("pick", () => pickFix(env, now)); }
+  if (s.nights && m % 10 === 3) await safe("night", () => nightTold(env, now));
   if (s.ideas) { if (m % 10 === 7) { await safe("ideas", () => ideasAtNight(env, now)); await safe("morning", () => morning(env, now)); } await safe("finish", () => finishIdeas(env, now)); }
   if (s.learns) { await safe("learn", () => endWatch(env, now)); if (m % 10 === 5) await safe("better", () => betterAtNight(env, now)); }
   await Promise.all([safe("calls", () => chasing(env, now)), env.AGENT && s.hands ? safe("pictures", () => pictures(env, now)) : null, s.jobs ? safe("jobs", () => (env.AGENT ? tell(env, "/jobs", { now }) : jobTick(env, now))) : null]);

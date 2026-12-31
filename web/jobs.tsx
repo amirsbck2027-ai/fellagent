@@ -1,9 +1,10 @@
 /** What he's on, what each job found, and which brain does what. */
 import { useState } from "preact/hooks";
-import { Check, CircleCheck, CircleStop, Clock, Gauge, Hammer, Info, Link2, List, Moon, Play, Plus, SlidersHorizontal, SpellCheck2, Undo2, X, type LucideIcon } from "lucide-preact";
+import { Check, CircleCheck, CircleStop, Clock, Gauge, Hammer, Info, Link2, List, Moon, Play, Plus, SlidersHorizontal, SpellCheck2, Store, Undo2, Users, X, type LucideIcon } from "lucide-preact";
 import { api, Btn, Empty, go, host, IB, Page, Row, Section, Seg, Sheet, since, toast, Toggle, useLoad, Wait, when } from "./kit";
 import { Eyes } from "./fella";
-const usd = (m: number) => `$${(m / 1e6).toFixed(m && m < 10000 ? 3 : 2)}`, ICONS: Record<string, LucideIcon> = { links: Link2, spelling: SpellCheck2 }, iconOf = (k: string) => ICONS[k] ?? Hammer;
+import { Clash, Found, Night, Plan, Team } from "./night";
+const usd = (m: number) => `$${(m / 1e6).toFixed(m && m < 10000 ? 3 : 2)}`, ICONS: Record<string, LucideIcon> = { shops: Store, links: Link2, spelling: SpellCheck2 }, iconOf = (k: string) => ICONS[k] ?? Hammer;
 const Spin = () => <i class="xspin" aria-label="Working" />;
 /** When something that waits will start, in words. */
 const later = (j: any, now: number) => j.why === "money" ? "Back at midnight. Today's AI money is used up" : j.state === "planned" ? "Waiting for your yes" : j.from > now ? `Starts ${when(j.from)}` : "Next in line";
@@ -17,19 +18,21 @@ export function JobsPage() {
       {next > 0 && <><h2 class="xh">Waiting</h2>{d.next.map((j: any) => <Row key={j.id} icon={j.from > d.now ? Moon : Clock} title={j.say} sub={later(j, d.now)} to={`/job/${j.id}`} />)}</>}
       {mine > 0 && <><h2 class="xh">Your turn</h2>{d.cards.map((c: any) => <Row key={c.id} icon={CircleCheck} title={c.say} sub="Waiting for your yes" to="/ask" right={<Small onClick={() => go("/ask")}>Look</Small>} />)}{d.yours.map((j: any) => <Row key={j.id} icon={iconOf(j.kind)} title={j.say} sub={j.result} to={j.url || `/job/${j.id}`} />)}</>}
       {d.past.length > 0 && <><h2 class="xh">Finished</h2>{d.past.map((j: any) => <Row key={j.id} icon={j.state === "done" ? iconOf(j.kind) : X} title={j.result || j.say} sub={j.state === "stopped" ? "Stopped" : j.state === "failed" ? "Didn't work" : since(j.done_at)} unread={!j.seen && j.state !== "stopped"} to={j.url || `/job/${j.id}`} />)}</>}
-      <h2 class="xh">Before that</h2><Row icon={Undo2} title="Everything I changed" sub="With a before and an after" to="/did" /></>}
+      <h2 class="xh">Tonight</h2><Row icon={Moon} title="Give me one goal for the night" sub={d.night ? "I start at 11 and I'm done by 7" : "Switched off"} to="/tonight" /><h2 class="xh">Before that</h2><Row icon={Undo2} title="Everything I changed" sub="With a before and an after" to="/did" /></>}
     {pick && <Sheet close={() => setPick(false)}>{(shut) => <><h2 class="h2">What shall I look at?</h2>{d.kinds.map((k: any) => <Row key={k.id} icon={iconOf(k.id)} title={k.name} sub={k.id === "spelling" ? "Every site. Uses a little AI" : "Every site. Free"} onClick={() => shut(() => start(k.id).catch((e) => toast(e.message)))} />)}<p class="small" style={{ margin: "12px 2px 0" }}>I only look. Sites with personal details are left out.</p></>}</Sheet>}
   </Page>;
 }
 const MARK: Record<string, any> = { done: <Check size={16} strokeWidth={2.8} class="okc" />, failed: <X size={16} strokeWidth={2.8} class="nok" />, going: <Spin /> };
-export function JobPage({ id }: { id: string }) {
-  const { d, err, load } = useLoad(`jobs/${id}`, 6000); if (!d) return <Page title="Job"><Wait err={err} /></Page>; const j = d.job, on = ["planned", "waiting", "going"].includes(j.state), done = j.parts.filter((p: any) => ["done", "failed"].includes(p.state)).length, found = j.parts.flatMap((p: any) => p.out?.found ?? []);
+export const JobPage = ({ id, step }: { id: string; step?: string }) => (step === "team" ? <Team id={id} /> : step === "facts" ? <Clash id={id} /> : <OneJob id={id} />);
+function OneJob({ id }: { id: string }) {
+  const { d, err, load } = useLoad(`jobs/${id}`, 6000); if (!d) return <Page title="Job"><Wait err={err} /></Page>; const j = d.job; if (d.more && j.night) { if (j.state === "planned") return <Plan j={j} m={d.more} load={load} />; if (["waiting", "going"].includes(j.state) && j.why !== "money") return <Night j={j} m={d.more} load={load} />; if (j.kind === "shops" && j.state !== "stopped") return <Found j={j} m={d.more} load={load} />; }
+  const on = ["planned", "waiting", "going"].includes(j.state), done = j.parts.filter((p: any) => ["done", "failed"].includes(p.state)).length, found = j.parts.flatMap((p: any) => p.out?.found ?? []);
   const title = j.state === "going" ? `${done} of ${j.parts.length} looked at` : j.state === "waiting" ? "It's in the line" : j.state === "stopped" ? "Stopped" : j.state === "failed" ? "That didn't work" : j.why ? "I stopped early" : found.length ? `${found.length} to look at` : "All good";
   return <Page title={title} lead={j.say} feel={j.state === "going" ? "work" : j.state === "failed" ? "worry" : on ? "rest" : j.why ? "sleep" : found.length ? "point" : "happy"} foot={on ? <div class="two">{j.state === "waiting" && j.from > d.now && <Btn icon={Play} onClick={async () => { await api(`jobs/${id}/now`, {}); await load(); }}>Start now</Btn>}<Btn kind="ghost" icon={CircleStop} onClick={async () => { await api(`jobs/${id}/stop`, {}); await load(); }}>Stop</Btn></div> : undefined}>
     {j.state === "waiting" ? <p class="xlead">{later(j, d.now)}.{j.from > d.now && !j.why ? " The AI costs half then." : ""}</p> : j.why ? <p class="xlead">{j.why} {j.result}</p> : j.result ? <p class="xlead">{j.result}</p> : null}
     {found.map((f: any, i: number) => <Row key={i} left={<span class="ic"><Eyes l="amber" size={34} /></span>} title={f.wrong ? <><s>{f.wrong}</s> {f.right}</> : f.words || host(f.url)} sub={f.wrong ? `${f.site}, ${path(f.url)}` : `${f.site}. ${f.why}`} to={`/ask?q=${encodeURIComponent(f.wrong ? `On ${f.site}, change "${f.wrong}" to "${f.right}" on ${path(f.url)}` : `On ${f.site}, the link "${f.words || f.url}" goes to ${f.url}, which is gone. What should it be?`)}`} />)}
     {j.parts.length > 0 && <Section title={found.length ? "Where I looked" : "One by one"}>{j.parts.map((p: any) => <Row key={p.id} title={p.who || p.does} sub={p.state === "failed" ? `Left out. ${p.notes}` : p.state === "stopped" ? "Not looked at" : p.notes || (p.state === "going" ? "Looking now" : "Waiting")} tone={p.state === "failed" ? "warn" : ""} right={MARK[p.state] ?? <i />} />)}</Section>}
-    {j.spent > 0 && <p class="small" style={{ margin: "14px 2px 0" }}>This used {usd(j.spent)} of AI.</p>}</Page>;
+    {d.more && j.parts.length > 2 && <Row icon={Users} title="Who does what" sub={d.more.team ? "Up to three helpers" : "Just me, one thing after another"} to={`/job/${id}/team`} />}{j.spent > 0 && <p class="small" style={{ margin: "14px 2px 0" }}>This used {usd(j.spent)} of AI.</p>}</Page>;
 }
 const path = (u: string) => { try { const p = new URL(u).pathname; return p === "/" ? "the front page" : p; } catch { return u; } };
 

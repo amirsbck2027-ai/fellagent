@@ -28,6 +28,7 @@ import { sentInstead, wayPost, waysView, wayView } from "./ways";
 import { beginFix, fixCard, fixLive, fixPost, fixView } from "./heal";
 import { botApi, botCode, botView, connect, disconnect } from "./bot";
 import { asSource, binDrop, drop, dropApi, dropKeyAt, drops, endDropKey, newDropKey, setDrop } from "./drops";
+import { agree, nightView, plan as planNight, rest, shopPost, shopView } from "./shops";
 import { jobsView, jobView, KINDS, startJob, stopJob } from "./jobs";
 import { buildsToday, purse } from "./locked/purse";
 import { goneView, lookouts } from "./lookout";
@@ -132,8 +133,11 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET home": return ok(await home(env));
     case "GET lookouts": return ok(await lookouts(env));
     case "GET gone": return ok(await goneView(env));
-    case "GET jobs": { if (!id) return ok(await jobsView(env)); const j = await jobView(env, +id); return j ? ok({ job: j, now: Date.now() }) : bad("That job is gone.", 404); }
-    case "POST jobs": try { if (sub === "stop") { await stopJob(env, +id); return ok(); } if (sub === "now") { await run(env, "update jobs set from_at = 0, why = '' where id = ? and state = 'waiting'", +id); return ok(); } const k = KINDS[String(b.kind)]; if (!k || k.side) return bad("I don't know that kind of job."); return ok({ id: await startJob(env, { kind: String(b.kind), say: k.name }) }); } catch (e) { return bad((e as Error).message); }
+    case "GET jobs": { if (!id) return ok(await jobsView(env)); const j = await jobView(env, +id); return j ? ok({ job: j, now: Date.now(), ...(j.night || KINDS[j.kind]?.team ? { more: await nightView(env, j as any) } : {}) }) : bad("That job is gone.", 404); }
+    case "POST night": try { return ok(await planNight(env, b)); } catch (e) { return bad((e as Error).message); }
+    case "GET shop": { const s = await shopView(env, +id); return s ? ok({ shop: s }) : bad("That shop is gone from my list.", 404); }
+    case "POST shop": try { return ok(await shopPost(env, +id, sub ?? "", b)); } catch (e) { return bad((e as Error).message); }
+    case "POST jobs": try { if (sub === "yes") return ok(await agree(env, +id, b.now === true, Number(b.at))); if (sub === "rest") return ok(await rest(env, +id)); if (sub === "stop") { await stopJob(env, +id); return ok(); } if (sub === "now") { await run(env, "update jobs set from_at = 0, why = '' where id = ? and state = 'waiting'", +id); return ok(); } const k = KINDS[String(b.kind)]; if (!k || k.side) return bad("I don't know that kind of job."); return ok({ id: await startJob(env, { kind: String(b.kind), say: k.name }) }); } catch (e) { return bad((e as Error).message); }
     case "GET brain": { const s = await settings(env), now = Date.now(), p = await purse(env, now); return ok({ now, code: (await one<{ n: number }>(env, "select count(*) n from checks where at >= ?", dayStart(now, s.tz)))!.n, ai: { used: p.used, cap: p.cap, on: !!env.DEEPSEEK_API_KEY }, builds: { ...(await buildsToday(env, now)), on: !!(env.CLAUDE_TASK_URL && env.CLAUDE_TASK_TOKEN && env.SITES_TOKEN && (await getMeta(env, "workshop"))) }, waiting: (await one<{ n: number }>(env, "select count(*) n from jobs where state = 'waiting'"))!.n, settings: { cap: s.cap, builds: s.builds, buildNight: s.buildNight, nightWork: s.nightWork, jobs: s.jobs } }); }
     case "GET reach": return ok({ on: (await settings(env)).reach, bot: await botView(env), key: await dropKeyAt(env), address: `${url.origin}/api/drop` });
     case "POST reach": try { if (!(await settings(env)).reach) return bad("Switch it on first."); if (id === "bot") return ok(await connect(env, b.key)); if (id === "code") return ok(await botCode(env)); if (id === "off") { await disconnect(env); return ok(); } if (id === "key") return ok({ key: await newDropKey(env) }); if (id === "endkey") { await endDropKey(env); return ok(); } return bad("Nothing here."); } catch (e) { return bad((e as Error).message); }

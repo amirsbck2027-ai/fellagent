@@ -23,7 +23,7 @@ test("private numbers are refused in every form they can be written", () => {
 test("a name is looked up, and one private number is enough to stop", async () => {
   dns({ "ok.example": ["93.184.216.34"], "trick.example": ["93.184.216.34", "10.0.0.5"], "six.example": ["::ffff:169.254.169.254"] }); await leadsOut(address("https://ok.example/"));
   await expect(leadsOut(address("https://trick.example/"))).rejects.toMatchObject({ why: "private" }); await expect(leadsOut(address("https://six.example/"))).rejects.toMatchObject({ why: "private" }); await expect(leadsOut(address("https://none.example/"))).rejects.toMatchObject({ why: "gone" });
-  w.net.delete("https://cloudflare-dns.com/dns-query"); forgetNames(); await expect(leadsOut(address("https://ok.example/"))).rejects.toMatchObject({ why: "gone" });
+  w.net.delete("https://cloudflare-dns.com/dns-query"); forgetNames(); await expect(leadsOut(address("https://ok.example/"))).rejects.toMatchObject({ why: "slow" });
 });
 test("every redirect is checked, and there are at most five", async () => {
   dns({ "a.example": ["93.184.216.34"], "b.example": ["10.0.0.1"] }); const to = (l: string) => () => new Response(null, { status: 302, headers: { location: l } });

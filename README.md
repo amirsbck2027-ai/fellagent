@@ -114,6 +114,14 @@ At night plain code looks for a reason: a question people keep asking, a page th
 
 Swipe right and he makes it on a copy, tries it like a fix, and asks before it goes live. Swipe left and that topic stays away for 90 days. His taste is only counting, and you can see and wipe it. One in five comes from outside it.
 
+## Work at night, and helpers
+
+You give him one goal before bed. He shows a plan, the most it may cost and what he won't do. Your yes covers that plan, that limit and that one night, from 11 pm to 7 am. He only looks and makes private drafts. He never contacts anyone.
+
+He can find shops with no website from [OpenStreetMap](https://www.openstreetmap.org/copyright), through the free map server at `overpass.private.coffee`: one question a job, half an hour of waiting when it's busy, and none at all while it turns him away. Phone numbers and email addresses are left out. A shop you don't keep is forgotten after 30 days. `TAVILY_API_KEY` is optional and adds a web search. Without it he only checks what the map knows, so he says "I found none", never "they have none".
+
+A big job can be shared among up to three helpers. Each thing has one owner at a time (`claims`), everyone reads one sheet of facts (`facts`), and plain code checks every price, hour, name and address before you see a draft. All of them share one purse.
+
 ## Working on it
 
 ```sh

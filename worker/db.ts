@@ -3,7 +3,7 @@ export interface Env {
   DB: any; ASSETS: { fetch(r: Request): Promise<Response> };
   LIMIT_IN?: { limit(o: { key: string }): Promise<{ success: boolean }> }; LIMIT_LOGIN?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string; /** Where drafts are shown. */ SITES_URL?: string; /** Fella's own public repository, to see that its lookout still runs. */ REPO?: string;
-  /** Making websites. The first two start one scheduled task in Claude Code and can do nothing else. */ CLAUDE_TASK_URL?: string; CLAUDE_TASK_TOKEN?: string; /** Reaches the client sites' repositories only, never this one. */ SITES_TOKEN?: string; CLOUDFLARE_SITES_TOKEN?: string; CLOUDFLARE_SITES_ACCOUNT?: string; VERCEL_SITES_TOKEN?: string; VERCEL_SITES_TEAM?: string; /** Stand-ins, on one's own computer only. */ LOCAL_APIS?: string; LOCAL_SITES?: string;
+  /** Making websites. The first two start one scheduled task in Claude Code and can do nothing else. */ CLAUDE_TASK_URL?: string; /** A web search with a free allowance. Optional. */ TAVILY_API_KEY?: string; CLAUDE_TASK_TOKEN?: string; /** Reaches the client sites' repositories only, never this one. */ SITES_TOKEN?: string; CLOUDFLARE_SITES_TOKEN?: string; CLOUDFLARE_SITES_ACCOUNT?: string; VERCEL_SITES_TOKEN?: string; VERCEL_SITES_TEAM?: string; /** Stand-ins, on one's own computer only. */ LOCAL_APIS?: string; LOCAL_SITES?: string;
   /** Fella's own computer: one durable object that keeps files and drives the browser. */
   AGENT?: { idFromName(n: string): any; get(id: any): { fetch(r: Request | string, i?: RequestInit): Promise<Response> } }; BROWSER?: { fetch(r: string, i?: RequestInit): Promise<Response> }; AI?: any; BROWSER_MINUTES?: string;
   /** Tests stand in for Telegram here. */
@@ -26,8 +26,8 @@ export type Site = {
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
   pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number; /** Taken down on purpose. */ off: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean; /** Telegram and the Share button. */ reach: boolean; /** Fixes mistakes on a copy before asking. */ heals: boolean; /** Learns jobs by watching the owner do them. */ learns: boolean; /** Looks for ideas at night. */ ideas: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: true, builds: 2, buildNight: false, nightWork: true, reach: true, heals: true, learns: true, ideas: false };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean; /** Telegram and the Share button. */ reach: boolean; /** Fixes mistakes on a copy before asking. */ heals: boolean; /** Learns jobs by watching the owner do them. */ learns: boolean; /** Looks for ideas at night. */ /** Up to three helpers on a big job. */ team: boolean; /** One goal a night. */ nights: boolean; ideas: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: true, builds: 2, buildNight: false, nightWork: true, reach: true, heals: true, learns: true, ideas: true, team: false, nights: false };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -86,6 +86,10 @@ const LATER = [
   `create index if not exists parts_job on parts (job_id)`,
   `create table if not exists ledger (id integer primary key, job_id integer not null default 0, kind text not null, day text not null, held integer not null default 0, spent integer not null default 0, at integer not null)`,
   `create index if not exists ledger_day on ledger (day, kind)`, `create index if not exists ledger_job on ledger (job_id)`,
+  // Version 16: who holds what, what helpers found out, and shops with no website.
+  `create table if not exists claims (thing text primary key, job_id integer not null, part_id integer not null, at integer not null)`,
+  `create table if not exists facts (id integer primary key, job_id integer not null, part_id integer not null, about text not null, key text not null, value text not null, source text not null default '', rank integer not null default 0, seen_at integer not null default 0, chosen integer not null default 0)`, `create index if not exists facts_about on facts (job_id, about)`,
+  `create table if not exists shops (id integer primary key, job_id integer not null, osm text not null, name text not null, place text not null default '', away integer not null default 0, link text not null default '', social text not null default '', why text not null default '', state text not null default 'look', make_id text not null default '', v integer not null default 0, lead_id text not null default '', at integer not null)`,
   // Version 15: ideas to swipe, and a fix that comes from one.
   `create table if not exists ideas (id integer primary key, site_id text not null, sign text not null, tags text not null default '[]', title text not null, why text not null default '', ops text not null default '[]', path text not null default '/', was text not null default '', now text not null default '', state text not null default 'new', odd integer not null default 0, reason text not null default '', swiped_at integer not null default 0, fix_id integer not null default 0, at integer not null)`, `create index if not exists ideas_state on ideas (state, at)`,
   // Version 14: jobs he learned by watching. Labels only.
@@ -116,7 +120,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "15";
+const VERSION = "16";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

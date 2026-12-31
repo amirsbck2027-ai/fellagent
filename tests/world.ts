@@ -9,7 +9,7 @@ function d1() {
     const go = (f: "all" | "get" | "run") => { const st = db.prepare(sql), named = /\?\d/.test(sql); return named ? (st as any)[f](Object.fromEntries(a.map((v, i) => [`?${i + 1}`, v]).filter(([k]) => new RegExp(`\\${k}(?!\\d)`).test(sql)))) : (st as any)[f](...a); };
     return { bind: (...b: any[]) => prep(sql, b), all: async () => ({ results: go("all").map((x: any) => ({ ...x })) }), first: async (c?: string) => { const r = go("get"); return r ? (c ? r[c] : { ...r }) : null; }, run: async () => { if (/returning/i.test(sql)) { go("get"); return { meta: {} }; } const r = go("run"); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; } };
   };
-  return { db, prepare: (s: string) => prep(s), batch: async (l: any[]) => { db.exec("begin"); try { const o = []; for (const x of l) o.push(await x.run()); db.exec("commit"); return o; } catch (e) { db.exec("rollback"); throw e; } } };
+  let line: Promise<any> = Promise.resolve(); return { db, prepare: (s: string) => prep(s), batch: (l: any[]) => (line = line.catch(() => 0).then(async () => { db.exec("begin"); try { const o = []; for (const x of l) o.push(await x.run()); db.exec("commit"); return o; } catch (e) { db.exec("rollback"); throw e; } })) };
 }
 export async function world(extra: Partial<Env> = {}) {
   const db = d1(), env = { DB: db, ASSETS: { fetch: async () => new Response("app") }, OWNER_KEY: KEY, APP_URL: APP, ...extra } as Env, net = new Map<string, (r: Request) => Response | Promise<Response>>(), calls: { url: string; body: any; headers: Headers }[] = [];

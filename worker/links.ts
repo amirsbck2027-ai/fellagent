@@ -6,7 +6,7 @@ import { MIN } from "./db";
 
 export type Why = "private" | "wall" | "robot" | "big" | "slow" | "gone" | "bad";
 /** Why a page wasn't read, in a word the app has a screen for. */
-export class Shut extends Error { constructor(public why: Why, m: string) { super(m); } }
+export class Shut extends Error { constructor(public why: Why, m: string, /** Certainly gone, not only broken for a moment. */ public dead = false) { super(m); } }
 
 const V4: [number, number][] = ([["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["168.63.129.16", 32], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3]] as [string, number][]).map(([a, n]) => [num(a), n]);
 function num(a: string) { return a.split(".").reduce((n, x) => n * 256 + Number(x), 0); }
@@ -39,8 +39,8 @@ export async function leadsOut(u: URL): Promise<void> {
   const h = u.hostname.replace(/\.$/, "").toLowerCase(); if (v4(h) || h.startsWith("[")) return; const had = known.get(h);
   if (had && Date.now() - had.at < 5 * MIN) { if (!had.ok) throw new Shut("private", "This leads inside somebody's own network."); return; }
   const look = async (type: string) => { const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(h)}&type=${type}`, { headers: { accept: "application/dns-json" }, signal: AbortSignal.timeout(5000) }), j: any = await r.json(); if (!r.ok || (j.Status !== 0 && j.Status !== 3)) throw new Error("dns"); return (j.Answer ?? []).filter((x: any) => x.type === 1 || x.type === 28).map((x: any) => String(x.data)) as string[]; };
-  let l: string[]; try { l = (await Promise.all([look("A"), look("AAAA")])).flat(); } catch { throw new Shut("gone", "I couldn't look that address up. Try again in a minute."); }
-  if (!l.length) throw new Shut("gone", "Nothing is at that address."); const ok = l.every(openNumber); if (known.size > 400) known.clear(); known.set(h, { ok, at: Date.now() }); if (!ok) throw new Shut("private", "This leads inside somebody's own network.");
+  let l: string[]; try { l = (await Promise.all([look("A"), look("AAAA")])).flat(); } catch { throw new Shut("slow", "I couldn't look that address up. Try again in a minute."); }
+  if (!l.length) throw new Shut("gone", "Nothing is at that address.", true); const ok = l.every(openNumber); if (known.size > 400) known.clear(); known.set(h, { ok, at: Date.now() }); if (!ok) throw new Shut("private", "This leads inside somebody's own network.");
 }
 export const forgetNames = () => known.clear();
 /** One address, checked both ways. The cloud browser asks this about everything a page tries to load. */
@@ -59,7 +59,7 @@ export async function openPage(s: string, o: { most?: number; ms?: number } = {}
       if (Number(r.headers.get("content-length")) > most) { await r.body?.cancel(); throw new Shut("big", "That's over 10 MB, so I left it."); }
       const parts: Uint8Array[] = []; let n = 0; if (r.body) { const rd = (r.body as ReadableStream<Uint8Array>).getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > most) { await rd.cancel(); throw new Shut("big", "That's over 10 MB, so I left it."); } parts.push(value); } }
       const data = new Uint8Array(n); let at = 0; for (const p of parts) { data.set(p, at); at += p.length; }
-      if (r.status === 401 || r.status === 407) throw new Shut("wall", "It wants me to sign in, so I stopped."); if (r.status >= 400) { const t = new TextDecoder().decode(data.subarray(0, 20000)); throw r.status === 403 || r.status === 429 || ROBOT.test(t) ? new Shut(ROBOT.test(t) ? "robot" : "wall", ROBOT.test(t) ? "It asked if I'm a robot. I am, so I stopped." : "It wouldn't let me in, so I stopped.") : new Shut("gone", r.status === 404 ? "That page isn't there any more." : "That page is broken right now."); }
+      if (r.status === 401 || r.status === 407) throw new Shut("wall", "It wants me to sign in, so I stopped."); if (r.status >= 400) { const t = new TextDecoder().decode(data.subarray(0, 20000)); throw r.status === 403 || r.status === 429 || ROBOT.test(t) ? new Shut(ROBOT.test(t) ? "robot" : "wall", ROBOT.test(t) ? "It asked if I'm a robot. I am, so I stopped." : "It wouldn't let me in, so I stopped.") : new Shut("gone", r.status === 404 ? "That page isn't there any more." : "That page is broken right now.", r.status === 404 || r.status === 410); }
       return { url: u.href, type: (r.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase(), data };
     }
   } catch (e) { if (e instanceof Shut) throw e; if (/timeout|abort/i.test(String((e as Error).name))) throw new Shut("slow", "It took over 15 seconds, so I stopped."); throw new Shut("gone", "That page didn't open."); }
