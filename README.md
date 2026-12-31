@@ -81,6 +81,12 @@ The Telegram app keys are kept after the account is disconnected, so another acc
 
 Plain code does all the watching. DeepSeek is used once for each new kind of error and for questions that the records can't answer directly. There's a daily limit in Settings, US$0.10 to begin with, and the app stops there.
 
+## Who watches Fella
+
+`/api/up` says only yes or no: the database answers and the timer ran in the last 4 minutes. `.github/workflows/watch.yml` asks it every 5 minutes or so and opens an issue labelled `fella-down` that names me. GitHub switches schedules off after 60 days without a change to the code, and Fella tells me when that happens. These runs are free while the repository is public. If it ever becomes private they use up the free minutes.
+
+A free UptimeRobot monitor is the faster second one. Its address is under **How I reach you**. When Fella doesn't answer, the app opens `/down`, a page saved on the phone that checks the sites by itself and shows how to go back a version.
+
 ## Working on it
 
 ```sh

@@ -1,0 +1,23 @@
+# Fella's lookout. GitHub runs it every 5 minutes or so, somewhere Fella doesn't run.
+name: Lookout
+on:
+  schedule:
+    - cron: "2-59/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: lookout
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: bash .github/watch.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}

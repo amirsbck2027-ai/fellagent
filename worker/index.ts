@@ -23,6 +23,7 @@ import { report } from "./report";
 import { answerCard, needYes, settle } from "./locked/cards";
 import { saveSettings } from "./locked/settings";
 import { up } from "./up";
+import { goneView, lookouts } from "./lookout";
 import { dropLogin, dropLogins, keep, logins } from "./locked/vault";
 import { ext, MIME } from "./make";
 import { act, check, minute } from "./watch";
@@ -116,6 +117,8 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET passkey": return ok({ challenge: await challenge(env) });
     case "POST passkey": try { await addPasskey(env, req, b); return ok(); } catch { return bad("That didn't work. Try again."); }
     case "GET home": return ok(await home(env));
+    case "GET lookouts": return ok(await lookouts(env));
+    case "GET gone": return ok(await goneView(env));
     case "GET waitlist": return ok({ list: await waiting(env) });
     case "POST waitlist": await run(env, sub === "delete" ? "delete from waitlist where id = ?" : "update waitlist set told_at = ? where id = ?", ...(sub === "delete" ? [+id] : [b.told ? Date.now() : 0, +id])); return ok();
     case "GET links": { const s = await one<Site>(env, "select * from sites where id = ?", id); return s ? ok({ links: await linked(env, s) }) : bad("That site is gone.", 404); }

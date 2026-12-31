@@ -1,5 +1,6 @@
 /** The part that never sleeps. Runs every minute from one cron trigger, in plain code. */
 import { oldSessions } from "./locked/auth"; import { oldCards } from "./locked/cards";
+import { askGitHub, wasGone } from "./lookout";
 import { makerMinute } from "./maker";
 import { own, runs } from "./own";
 import { answer } from "./calls";
@@ -121,7 +122,7 @@ async function tryBrowser(env: Env) { const had = (await one<{ v: string }>(env,
 /** Everything that happens in one minute. Each part fails on its own, so one bad site can't stop the rest. */
 export async function minute(env: Env, now = Date.now()) {
   const s = await settings(env), t = local(now, s.tz), m = Math.floor(now / MIN), safe = (name: string, p: () => Promise<unknown>) => p().catch((e) => console.error(name, String(e)));
-  await run(env, "insert or replace into meta (k, v) values ('beat', ?)", String(now));
+  const before = Number(await meta(env, "beat")); await setMeta(env, "beat", String(now)); await safe("gone", () => wasGone(env, before, now)); if (m % 60 === 13) await safe("lookout", () => askGitHub(env, now));
   // Free plan: 50 outside requests a minute. Twelve sites (24 at most) leaves room for the rest.
   const due = await all<Site>(env, "select * from sites where off = 0 and (last_at = 0 or fails = 1 or last_at <= ? - every * 60000 + 20000) order by last_at limit 12", now);
   await Promise.all(due.map((x) => safe(`check ${x.id}`, () => check(env, x, s.tz, now))));

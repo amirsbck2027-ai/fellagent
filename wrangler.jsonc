@@ -21,6 +21,6 @@
   ],
   // One trigger does everything. Workers Free allows five for the whole account.
   "triggers": { "crons": ["* * * * *"] },
-  "vars": { "BROWSER_MINUTES": "10", "AI_MODEL": "deepseek-flash", "APP_URL": "https://fella.amirs3486j.workers.dev", "SITES_URL": "https://fella-sites.amirs3486j.workers.dev" },
+  "vars": { "BROWSER_MINUTES": "10", "AI_MODEL": "deepseek-flash", "APP_URL": "https://fella.amirs3486j.workers.dev", "REPO": "amirsbck2027-ai/fellagent", "SITES_URL": "https://fella-sites.amirs3486j.workers.dev" },
   "observability": { "enabled": true }
 }

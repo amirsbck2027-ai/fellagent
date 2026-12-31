@@ -6,18 +6,22 @@ import { Fella, type Feel } from "./fella";
 import { back, go, useSpot } from "./nav";
 
 /* Talking to the server */
+declare const __V__: string;
+/** Two bad answers in a row, and he says himself that he isn't well: the saved page for that opens. A phone without signal gets no answer at all, so it never comes here. */
+let strikes = 0; const strike = async () => { if (++strikes < 2 || !known() || sessionStorage.getItem("saved")) return; strikes = 0; const r = await fetch("/api/up").catch(() => null); if (r && r.status >= 500) location.href = "/down"; }, known = () => { try { return !!localStorage.getItem("in"); } catch { return false; } };
 export class Oops extends Error { constructor(m: string, public status: number) { super(m); } }
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   let r: Response; try { r = await fetch(`/api/${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); } catch { throw new Oops("You're offline. Try again when you're connected.", 0); }
+  if (r.status >= 500) strike(); else strikes = 0;
   const j = await r.json().catch(() => ({ error: "Something went wrong. Try again." })); if (r.status === 401 && path !== "login" && !path.startsWith("passkey")) dispatchEvent(new Event("signed-out")); if (!r.ok) throw new Oops(j.error ?? "Something went wrong. Try again.", r.status); return j;
 }
 type Got = { d: any; sig: string; at: number };
 const mem = new Map<string, Got>(), subs = new Map<string, Set<(e: string) => void>>(), busy = new Map<string, Promise<void>>(), KEEP = ["home"];
 for (const k of KEEP) try { const d = JSON.parse(localStorage.getItem(k)!); if (d) mem.set(k, { d, sig: "", at: 0 }); } catch {}
-export const forget = () => { mem.clear(); for (const k of [...KEEP, "in"]) try { localStorage.removeItem(k); } catch {} };
+export const forget = () => { mem.clear(); for (const k of [...KEEP, "in", "down"]) try { localStorage.removeItem(k); } catch {} };
 /** The time of the answer changes with every answer, so it doesn't count as news. */
 const sign = (j: any) => JSON.stringify(j, (k, v) => (k === "now" || k === "beat" ? 0 : v));
-function put(path: string, d: any, sig = sign(d)) { const was = mem.get(path); if (was && was.sig === sig) { was.at = Date.now(); if (d.now) { was.d.now = d.now; was.d.beat = d.beat; } return tellAll(path, ""); } mem.set(path, { d, sig, at: Date.now() }); if (KEEP.includes(path)) setTimeout(() => { try { localStorage.setItem(path, JSON.stringify(d)); } catch {} }, 300); if (path === "home") dispatchEvent(new CustomEvent("home", { detail: d })); tellAll(path, ""); }
+function put(path: string, d: any, sig = sign(d)) { const was = mem.get(path); if (was && was.sig === sig) { was.at = Date.now(); if (d.now) { was.d.now = d.now; was.d.beat = d.beat; } return tellAll(path, ""); } mem.set(path, { d, sig, at: Date.now() }); if (KEEP.includes(path)) setTimeout(() => { try { localStorage.setItem(path, JSON.stringify(d)); } catch {} }, 300); if (path === "home") { dispatchEvent(new CustomEvent("home", { detail: d })); try { localStorage.setItem("down", JSON.stringify({ sites: d.sites.map((s: any) => ({ n: s.name, u: s.url })), at: Date.now(), v: __V__ })); } catch {} } tellAll(path, ""); }
 const tellAll = (path: string, err: string) => subs.get(path)?.forEach((f) => f(err));
 /** One request at a time for each thing, however many pages show it. */
 export const refresh = (path: string): Promise<void> => { let p = busy.get(path); if (!p) busy.set(path, (p = api(path).then((d) => put(path, d), (e) => tellAll(path, (e as Error).message)).finally(() => busy.delete(path)))); return p; };

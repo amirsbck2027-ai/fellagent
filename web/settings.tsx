@@ -1,3 +1,4 @@
+import { WatchedBy } from "./lookout";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Bell, BellRing, CalendarClock, FolderOpen, Globe, Hand, History, KeyRound, Moon, PanelsTopLeft, Phone, PhoneCall, QrCode, Repeat, ScanFace, Share, Sparkles, Sun, Volume2 } from "lucide-preact";
 import { api, back, Btn, Field, forget, go, Page, Ring, Row, Section, Seg, sure, toast, Toggle, useLoad, Wait, when } from "./kit";
@@ -44,6 +45,7 @@ export function AlertsPage() {
     <li class={s.nag ? "on" : ""}><span><Repeat size={22} /></span><div><b>Again, every 5 minutes</b><small>Until you open it, six times at most</small></div><Toggle on={s.nag} label="Keep reminding me" set={(nag) => save({ nag })} /></li>
     <li class={call && s.calls !== "off" ? "on" : ""}><span><PhoneCall size={22} /></span><div><b>I call you</b><small>{call ? (tele ? "On Telegram, after 5 minutes, three times at most" : "On your phone, after 5 minutes") : lost ? "Telegram signed me out. Connect it again" : "Free, through Telegram"}</small></div>{call ? <Toggle on={s.calls !== "off"} label="Call me" set={(v) => save({ calls: v ? "all" : "off" })} /> : <button class="btn sm" onClick={() => go("/alerts/call")}>Set up</button>}</li></ol>
     {call && s.calls !== "off" && <Section title="Call me when"><Seg items={[["all", "Down or urgent"], ["down", "Only down"]]} value={s.calls} set={(calls) => save({ calls })} /><button class="tx" onClick={() => go("/alerts/call")}>Calling number and test call</button></Section>}
+    <WatchedBy />
     <Btn kind="danger" onClick={async () => { await pushOff(); await see(); }}>Turn off on this device</Btn></Page>;
 }
 const Empty1 = ({ feel, t, b }: { feel: any; t: string; b: string }) => <div class="empty"><Fella size={150} feel={feel} onTap={() => {}} /><h2 class="h2">{t}</h2><p class="mu">{b}</p></div>;
