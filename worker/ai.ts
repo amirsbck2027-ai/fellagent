@@ -3,6 +3,8 @@ import { all, DAY, dayStart, local, one, plural, run, scrub, settings, short, ty
 import { notify } from "./notify";
 import { about, addServer, addWeb } from "./connect";
 import { briefing, refsOf, remember, tidy, today, type Ref } from "./mind";
+/** How often thinking was used, and how often DeepSeek refused it, since this copy started. */
+const thought = { yes: 0, no: 0 };
 
 /** Dollars per million tokens for deepseek-flash, at peak. Off-peak is half. https://api-docs.deepseek.com/quick_start/pricing */
 const PRICE = { hit: 0.006, miss: 0.3, out: 1.2 };
@@ -42,9 +44,10 @@ async function ask(env: Env, messages: Msg[], max: number, o: Opt = {}): Promise
   const send = (think: boolean) => fetch(env.AI_URL ?? "https://api.deepseek.com/chat/completions", { method: "POST", headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, "content-type": "application/json" }, signal: AbortSignal.timeout(o.tools && max > 1000 ? 110000 : 45000), body: JSON.stringify({ model: env.AI_MODEL ?? "deepseek-flash", messages, max_tokens: max, thinking: { type: think ? "enabled" : "disabled" }, ...(think ? { reasoning_effort: "low" } : {}), ...(o.text ? { stream: true, stream_options: { include_usage: true } } : {}), ...(o.tools ? { tools: o.tools, ...(o.last ? { tool_choice: "none" } : {}) } : {}) }) });
   // With thinking on, DeepSeek wants the thoughts of earlier answers back. Those from before are gone, so they go as empty.
   if (o.think) messages = messages.map((x) => (x.role === "assistant" && x.reasoning_content === undefined ? { ...x, reasoning_content: "" } : x));
-  let r = await send(!!o.think); if (r.status === 400 && o.think) { console.error("deepseek thinking", (await r.text()).slice(0, 300)); o.think = false; r = await send(false); }
+  let r = await send(!!o.think); if (r.status === 400 && o.think) { thought.no++; console.error("deepseek thinking", (await r.text()).slice(0, 300)); o.think = false; r = await send(false); }
   if (!r.ok) { console.error("deepseek", r.status, (await r.text()).slice(0, 300)); throw new Stop(r.status === 402 ? "The DeepSeek account has run out of credit." : r.status === 401 ? "DeepSeek didn't accept the key. Check DEEPSEEK_API_KEY." : "DeepSeek isn't answering right now. Try again in a minute."); }
   const { msg, usage: seen } = await read(r, o.text), size = (x: unknown) => Math.ceil(JSON.stringify(x ?? "").length / 3), /* An answer that was cut off comes without its count, so it is estimated and the daily limit still holds. */ u = seen.completion_tokens === undefined && seen.prompt_tokens === undefined ? { prompt_tokens: size(messages) + size(o.tools), completion_tokens: size(msg) } : seen, hit = u.prompt_cache_hit_tokens ?? 0, miss = u.prompt_cache_miss_tokens ?? Math.max(0, (u.prompt_tokens ?? 0) - hit), out = u.completion_tokens ?? 0;
+  if (msg.reasoning_content) thought.yes++;
   await run(env, "insert into usage (day, calls, tin, hit, tout, micro) values (?, 1, ?, ?, ?, ?) on conflict (day) do update set calls = calls + 1, tin = tin + excluded.tin, hit = hit + excluded.hit, tout = tout + excluded.tout, micro = micro + excluded.micro", day, hit + miss, hit, out, cost({ hit, miss, out }, now));
   if (typeof msg.content === "string" && LEAK.test(msg.content)) { const x = leaked(msg.content); msg.content = x.text; if (!msg.tool_calls?.length && x.calls.length && !o.last) msg.tool_calls = x.calls; }
   return msg;
@@ -209,7 +212,7 @@ export async function tryOut(env: Env, use: Hands["use"], tools: unknown[]): Pro
   for (const [q, trial] of [["done", [turn("me", ask1), turn("fella", `Paste the text in Supabase for ${site} and tell me when you're done.`)]], ["have u added it?", asked], ["yes js do the whole thing", asked], ["thanks looks good", []]] as const) {
     const did: string[] = [], at = Date.now(), was = await spent(); let bits = 0, raw = false, first = 0; const t = await chat(env, q, { trial: [...trial], hands: { tools, about: () => "No tabs are open.", halted: () => false, step: (x) => { did.push(x); }, text: (x) => { if (x) { bits++; first ||= Date.now() - at; } raw ||= /DSML/.test(x); }, use: (n, a) => { did.push(n); return use(n, a); }, read: async () => ({ text: "", images: [] }), card: null, files: [], steps: [] } }), now = await spent();
     out.push(`"${q}" (first word ${(first / 1000).toFixed(1)}s, all ${((Date.now() - at) / 1000).toFixed(1)}s, ${bits} pieces, ${now.c - was.c} calls, ${now.t - was.t} tokens in with ${now.h - was.h} cheap, $${((now.m - was.m) / 1e6).toFixed(5)}, raw lines ${raw || /DSML|<[|\uff5c]/.test(t) ? "YES" : "no"}, did ${did.join(", ") || "nothing"}): ${short(t.replace(/\s+/g, " "), 420)}`);
-  } return out.join("; ");
+  } return `thinking used ${thought.yes}, refused ${thought.no}; ${out.join("; ")}`;
 }
 export async function draft(env: Env, id: number): Promise<string> {
   const e = await one(env, "select e.*, s.name site, s.private from events e join sites s on s.id = e.site_id where e.id = ? and e.kind = 'message'", id); if (!e || e.private) throw new Stop("There's no message text to answer here.");
