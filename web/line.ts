@@ -19,6 +19,8 @@ export class Turn {
     if (!this.talking) { this.lead.push(x); if (this.lead.length > 14) this.lead.shift(); this.hot = loud ? this.hot + 1 : Math.max(0, this.hot - 1); if (this.hot >= (his > 0.01 ? 8 : 4)) { this.talking = true; this.got = this.lead; this.lead = []; this.cold = 0; this.start(); } return lv; }
     this.got.push(x); this.cold = loud ? 0 : this.cold + 1; if (this.cold >= 24 || this.got.length > 780) { const g = this.got; this.drop(); this.end(g); } return lv;
   }
+  /** Ends it now, without waiting for a pause. */
+  finish() { const g = this.talking ? this.got : []; this.drop(); if (g.length > 6) this.end(g); }
   drop() { this.talking = false; this.hot = this.cold = 0; this.got = []; this.lead = []; }
 }
 export class Line {
@@ -32,6 +34,8 @@ export class Line {
     this.out = c.createGain(); this.an = c.createAnalyser(); this.an.fftSize = 512; this.out.connect(this.an).connect(c.destination); this.node.port.onmessage = (e) => { this.mine = this.turn.push(shrink(e.data, c.sampleRate), this.level(), this.open); }; return c.state === "running";
   }
   level(): number { if (this.own) return (this.his = 0.09 + 0.07 * Math.sin(performance.now() / 85) * Math.sin(performance.now() / 230)); if (!this.an || !this.src) return (this.his = 0); const d = new Float32Array(this.an.fftSize); this.an.getFloatTimeDomainData(d); let s = 0; for (const v of d) s += v * v; return (this.his = Math.sqrt(s / d.length)); }
+  /** Hands over what is being said right now, and stops listening. */
+  finish() { this.open = false; this.turn.finish(); }
   get running() { return ctx?.state === "running"; }
   hush() { try { this.src?.stop(); } catch {} this.src = null; speechSynthesis?.cancel(); this.done?.(); this.done = null; }
   /** Plays one piece of speech and waits for the end of it. */

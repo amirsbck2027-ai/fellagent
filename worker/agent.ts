@@ -4,7 +4,7 @@ import { code, makeFix, planFix, putLive, type Fix } from "./code";
 import { all, bytes, one, plural, prepare, run, scrub, settings, short, token, type Env, type Site } from "./db";
 import { csv, docx, ext, MIME, page, xlsx, zip } from "./make";
 import { send } from "./push";
-import { siteNamed, Web, type Plan } from "./web";
+import { siteNamed, Web, type Asleep, type Plan } from "./web";
 import { saw } from "./looks";
 import { began, formDone } from "./forms";
 import { phone } from "./ring";
@@ -25,18 +25,28 @@ const TOOLS = [
   fn("edit", "Prepare a change to a site's code. The owner sees it first. find must be copied exactly and appear once. Leave find out only for a new file.", { site: str("Site name"), title: str("What it does, in a few plain words"), edits: { type: "array", items: { type: "object", properties: { path: str("File"), find: str("Exact text to replace"), put: str("New text") }, required: ["path", "put"] } } }, ["site", "title", "edits"]),
 ];
 const b64 = (d: Uint8Array) => { let s = ""; for (let i = 0; i < d.length; i += 32768) s += String.fromCharCode(...d.subarray(i, i + 32768)); return btoa(s); }, un64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+/** Said when a page is asleep and the owner wants it back. */
+const GO = /^(ok(ay)?[, ]*)?(go on|carry on|continue|keep going|wake( it)?( up)?|show me( the page)?)( please)?[.! ]*$/i;
 const PIECE = 1_000_000, MOST = 25_000_000, ROOM = 600_000_000;
 
 export class Agent {
-  web: Web; busy = false; halt = false; say = ""; steps: string[] = []; out: string[] = []; card: number | null = null; private pic = ""; private sent = 0; private due: any = 0; private mine = false;
+  web: Web; busy = false; halt = false; say = ""; steps: string[] = []; out: string[] = []; card: number | null = null; private pics = new Map<number, { d: string; at: number }>(); private sent = 0; private due: any = 0; private mine = false;
   constructor(private ctx: any, private env: Env) {
-    ctx.storage.sql.exec("create table if not exists bits (id text not null, n integer not null, d blob not null, primary key (id, n))");
-    this.web = new Web(env, { pic: (tab, d) => this.show(tab, d), move: (m) => this.tell({ t: "move", ...m }), change: () => void this.state(), watched: () => Math.max(0, ...this.eyes().map((w) => this.see(w))), file: (id) => this.load(id) });
+    ctx.storage.sql.exec("create table if not exists bits (id text not null, n integer not null, d blob not null, primary key (id, n))"); ctx.storage.sql.exec("create table if not exists naps (id integer primary key, d text not null, at integer not null)");
+    this.web = new Web(env, { pic: (tab, d) => this.show(tab, d), move: (m) => this.tell({ t: "move", ...m }), change: () => { this.nap(); void this.state(); }, calling: () => this.eyes().some((w) => w.deserializeAttachment?.()?.call), last: (tab, d) => { this.pics.set(tab, { d, at: Date.now() }); if (tab === this.web.on) this.tell(this.picOf(tab)!); }, watched: () => Math.max(0, ...this.eyes().map((w) => this.see(w))), file: (id) => this.load(id) }); this.wakeUp();
   }
   private eyes(): any[] { return this.ctx.getWebSockets(); }
   private see(w: any): number { return w.deserializeAttachment?.()?.see ?? 2; }
   private tell(x: object) { const s = JSON.stringify(x); for (const w of this.eyes()) try { w.send(s); } catch {} }
-  private show(tab: number, d: string) { this.pic = JSON.stringify({ t: "pic", tab, d }); clearTimeout(this.due); const go = () => { this.sent = Date.now(); for (const w of this.eyes()) if (this.see(w)) try { w.send(this.pic); } catch {} }, gap = Date.now() - this.sent; if (gap > 140) go(); else this.due = setTimeout(go, 140 - gap); }
+  private picOf(tab = this.web.on) { const p = this.pics.get(Number(tab)); return p ? { t: "pic", tab: Number(tab), ...p } : null; }
+  private slept = "";
+  /** With nothing to do this computer is switched off after a few seconds, and forgets. So sleeping tabs are written down, with their last picture. For sites with people's details only the site is written: no picture, no page. */
+  private nap() {
+    const open = this.web.view().map((t) => t.id); for (const id of this.pics.keys()) if (!open.includes(id)) this.pics.delete(id); const l = this.web.asleep, sig = `${this.web.on} ${l.map((z) => `${z.id} ${z.site} ${z.path}`).join()}`; if (sig === this.slept) return; this.slept = sig; const sql = this.ctx.storage.sql; sql.exec("delete from naps");
+    for (const z of l) { const v: any = z.view, home = new URL(z.url || "about:blank").origin, kept = z.closed ? { ...z, path: "", url: home, title: v.name, view: { ...v, title: v.name, url: home } } : z; sql.exec("insert or replace into naps (id, d, at) values (?, ?, ?)", z.id, JSON.stringify({ z: kept, on: z.id === this.web.on, pic: z.closed ? null : this.pics.get(z.id) ?? null }), Date.now()); }
+  }
+  private wakeUp() { const l = [...this.ctx.storage.sql.exec("select d, at from naps order by id")].filter((x: any) => Date.now() - x.at < 2 * 3600000).map((x: any) => JSON.parse(x.d)); if (!l.length) return; for (const x of l) if (x.pic) this.pics.set(x.z.id, x.pic); this.web.restore(l.map((x) => x.z as Asleep), l.find((x) => x.on)?.z.id ?? 0); }
+  private show(tab: number, d: string) { this.pics.set(tab, { d, at: Date.now() }); const pic = JSON.stringify(this.picOf(tab)); clearTimeout(this.due); const go = () => { this.sent = Date.now(); for (const w of this.eyes()) if (this.see(w)) try { w.send(pic); } catch {} }, gap = Date.now() - this.sent; if (gap > 140) go(); else this.due = setTimeout(go, 140 - gap); }
   async view() { return { t: "state", busy: this.busy, say: this.say, steps: this.steps, tabs: this.web.view(), on: this.web.on, left: await this.web.left(), roomy: !!(await farKey(this.env)) }; }
   private async state() { if (this.eyes().length) this.tell(await this.view()); }
 
@@ -44,7 +54,7 @@ export class Agent {
     const u = new URL(req.url), [a, id] = u.pathname.split("/").filter(Boolean), ok = (x: object = {}) => Response.json({ ok: true, ...x });
     try {
       await prepare(this.env);
-      if (a === "live") { const p = new (globalThis as any).WebSocketPair(); this.ctx.acceptWebSocket(p[1]); p[1].serializeAttachment?.({ see: Math.min(2, Math.max(0, Number(u.searchParams.get("see") ?? 2) || 0)) }); p[1].send(JSON.stringify(await this.view())); if (this.pic && this.web.live && u.searchParams.get("see") !== "0") p[1].send(this.pic); this.web.cast(); return new Response(null, { status: 101, webSocket: p[0] } as any); }
+      if (a === "live") { const p = new (globalThis as any).WebSocketPair(); this.ctx.acceptWebSocket(p[1]); p[1].serializeAttachment?.({ see: Math.min(2, Math.max(0, Number(u.searchParams.get("see") ?? 2) || 0)), call: u.searchParams.get("call") === "1" }); p[1].send(JSON.stringify(await this.view())); if (this.picOf() && u.searchParams.get("see") !== "0") p[1].send(JSON.stringify(this.picOf())); this.web.cast(); return new Response(null, { status: 101, webSocket: p[0] } as any); }
       if (a === "state") return ok(await this.view());
       if (a === "file") { if (req.method === "GET") { const f = await this.load(id); return f ? new Response(f.data as BodyInit, { headers: { "content-length": String(f.data.length) } }) : new Response("gone", { status: 404 }); } if (req.method === "DELETE") { this.ctx.storage.sql.exec("delete from bits where id = ?", id); await run(this.env, "delete from files where id = ?", id); return ok(); } return ok({ size: await this.store(id, req.body!) }); }
       const b: any = await req.json().catch(() => ({}));
@@ -68,7 +78,11 @@ export class Agent {
   async webSocketMessage(ws: any, raw: any) {
     let m: any; try { m = JSON.parse(String(raw)); } catch { return; }
     try {
-      if (m.t === "stop") { this.halt = true; this.say = "Stopping"; await this.state(); } else if (m.t === "see") { ws.serializeAttachment?.({ see: m.n === 2 ? 2 : m.n === 1 ? 1 : 0 }); if (m.n && this.pic && this.web.live) ws.send(this.pic); this.web.cast(); } else if (m.t === "show") { if (this.web.asleep.some((z) => z.id === Number(m.tab))) await this.web.wake(m.tab); else this.web.show(Number(m.tab)); } else if (m.t === "close") await this.web.close(Number(m.tab)); else if (m.t === "end") { this.halt = true; await this.web.end(); }
+      if (m.t === "stop") { this.halt = true; this.say = "Stopping"; await this.state(); } else if (m.t === "see") { ws.serializeAttachment?.({ see: m.n === 2 ? 2 : m.n === 1 ? 1 : 0, call: !!m.call }); if (m.n && this.picOf()) ws.send(JSON.stringify(this.picOf())); this.web.cast(); } else if (m.t === "show") { if (this.picOf(m.tab)) ws.send(JSON.stringify(this.picOf(m.tab))); if (this.web.asleep.some((z) => z.id === Number(m.tab))) await this.web.wake(m.tab); else this.web.show(Number(m.tab)); } else if (m.t === "close") await this.web.close(Number(m.tab)); else if (m.t === "end") { this.halt = true; await this.web.end(); }
+      else if (m.t === "point") {
+        this.point = null; if (m.off) return; const tab = Number(m.tab); if (this.web.asleep.some((z) => z.id === tab)) { await this.web.wake(tab); return void ws.send(JSON.stringify({ t: "pointed", tab, say: "It's awake now. Tap it again." })); }
+        const p = await this.web.pointed(tab, Number(m.x) || 0, Number(m.y) || 0); if (p) this.point = { tab, at: Date.now(), text: p.text, image: p.image && `data:image/jpeg;base64,${p.image}` }; ws.send(JSON.stringify({ t: "pointed", tab, ...(p ? { box: p.box } : { say: "There's nothing there. Try right on it." }) }));
+      }
       else if (m.t === "hand") { if (this.busy && m.do !== "scroll" && m.do !== "wide") { this.halt = true; } if (this.web.asleep.some((z) => z.id === Number(m.tab))) return void (await this.web.wake(m.tab)); await this.web.hand(Number(m.tab), m); }
     } catch (e) { try { ws.send(JSON.stringify({ t: "oops", say: short((e as Error).message, 200) })); } catch {} }
   }
@@ -77,10 +91,13 @@ export class Agent {
   /** If this computer was restarted in the middle of something, say so instead of leaving the owner waiting. */
   async alarm() { if (this.busy) return this.ctx.storage.setAlarm(Date.now() + 45000); if (await this.ctx.storage.get("job")) { await this.ctx.storage.delete("job"); await prepare(this.env); await run(this.env, "insert into chats (role, text, at, free) values ('fella', 'I got cut off in the middle of that. Ask me again and I''ll start over.', ?, 1)", Date.now()); this.tell({ t: "done" }); } }
 
+  private point: { tab: number; at: number; text: string; image: string } | null = null;
   /** One piece of work, from the owner's message to the answer. */
   private async job(b: { q: string; said?: number; files?: string[]; hidden?: boolean; routine?: number; keep?: string[]; aloud?: boolean; chip?: string }): Promise<string> {
     this.busy = this.web.busy = true; this.halt = false; this.say = "Thinking"; this.steps = []; this.out = b.keep ?? []; this.card = null; this.trail = b.routine ? [] : null; await this.ctx.storage.put("job", 1); await this.ctx.storage.setAlarm(Date.now() + 45000); void this.state(); let text = "";
-    try { text = await chat(this.env, b.q, { said: b.said, files: b.files, hidden: b.hidden || !!b.routine, aloud: b.aloud, hands: this.hands() }); if (b.routine || (!b.aloud && !this.eyes().length)) await send(this.env, { title: this.card ? "Waiting for your yes" : b.routine ? "I did what you set up" : "Fella", body: short(text, 160), url: "/ask", tag: "answer" }); } catch (e) { console.error("job", String((e as Error).stack ?? e)); }
+    const p = !b.hidden && !b.routine && this.point && Date.now() - this.point.at < 300000 && this.web.tab(this.point.tab) ? this.point : null; if (!b.hidden && !b.routine) { if (this.point) this.tell({ t: "pointed", tab: 0 }); this.point = null; }
+    if (GO.test(b.q) && this.web.asleep.some((z) => z.id === this.web.on)) await this.web.wake().catch(() => {});
+    try { text = await chat(this.env, b.q, { ...(p ? { point: { text: p.text, image: p.image } } : {}), said: b.said, files: b.files, hidden: b.hidden || !!b.routine, aloud: b.aloud, hands: this.hands() }); if (b.routine || (!b.aloud && !this.eyes().length)) await send(this.env, { title: this.card ? "Waiting for your yes" : b.routine ? "I did what you set up" : "Fella", body: short(text, 160), url: "/ask", tag: "answer" }); } catch (e) { console.error("job", String((e as Error).stack ?? e)); }
     finally { clearTimeout(this.pen); this.words1 = ""; if (b.routine) await run(this.env, "update routines set last = ?, path = ? where id = ?", Date.now(), JSON.stringify(this.trail ?? []), b.routine).catch(() => {}); this.trail = null; this.busy = this.web.busy = false; this.say = ""; this.steps = []; await this.ctx.storage.delete("job"); await this.ctx.storage.deleteAlarm(); this.tell({ t: "done" }); void this.state(); } return text;
   }
   private turn: Promise<string> | null = null; private since = 0;

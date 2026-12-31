@@ -25,6 +25,6 @@ export function watchKeyboard() {
   v.addEventListener("resize", soon); v.addEventListener("scroll", soon); addEventListener("resize", soon); addEventListener("orientationchange", follow);
   document.addEventListener("focusin", (e) => { follow(); const t = e.target as HTMLElement;
     // Safari doesn't slide the page towards a box it can't see, so a box in a bottom bar is see-through for the moment it decides.
-    if (t.closest(".foot, .ask, .pad") && matchMedia("(pointer: coarse)").matches) { t.style.opacity = "0"; requestAnimationFrame(() => requestAnimationFrame(() => { t.style.opacity = ""; })); } });
+    if (t.closest(".foot, .ask, .pad, .xbox, .ctype") && matchMedia("(pointer: coarse)").matches) { t.style.opacity = "0"; requestAnimationFrame(() => requestAnimationFrame(() => { t.style.opacity = ""; })); } });
   document.addEventListener("focusout", follow); look();
 }

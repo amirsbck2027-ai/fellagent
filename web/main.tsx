@@ -1,3 +1,4 @@
+import "./px";
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { House, MessageCircle, Inbox as InboxI, KeyRound, PanelsTopLeft, ScanFace, Users } from "lucide-preact";
