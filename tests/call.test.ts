@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { local } from "../worker/db";
 vi.mock("../worker/db", async (real) => { const m: any = await real(); return { ...m, prepare: async (env: any) => { await (env.made ??= m.build(env)); } }; });
 import { APP, world } from "./world"; import { CHROME, chrome, computer, shop } from "./computer"; import { shrink, Turn, wav } from "../web/line"; import { isNo, isYes } from "../web/yes";
 let w: Awaited<ReturnType<typeof world>>, pc: ReturnType<typeof computer>, web: ReturnType<typeof chrome>, site: Awaited<ReturnType<typeof shop>>, asked: any[], plan: any[], ai: any, cookie = "";
@@ -78,7 +79,7 @@ real("a call opened after the page fell asleep still shows it, and wakes it", { 
 });
 real("“go on” wakes the page, and with no browser time left the call still works", { timeout: 40000 }, async () => {
   const s = await w.add({ name: "Shop", url: site.url }), web = pc.agent.web as any, a = watcher({ call: true }); await web.open(s, null, "/menu"); await beat(400); await web.lastLook(); await web.end(true, true); plan = [{ content: "Carrying on." }]; await pc.agent.fetch(new Request("https://a/run", { method: "POST", body: JSON.stringify({ q: "Go on", said: 1, aloud: true }) })); await pc.quiet(); expect(web.live).toBe(true);
-  await web.end(true, true); w.db.prepare("insert into usage (day, web) values (?, 600) on conflict (day) do update set web = 600").run(new Date().toISOString().slice(0, 10)); expect(await web.left()).toBe(0); a.sent.length = 0; await a.msg({ t: "see", n: 2, call: true }); expect(a.last("pic").d.length).toBeGreaterThan(500); await a.msg({ t: "show", tab: web.on }); expect(web.live).toBe(false); expect(a.last("oops").say).toMatch(/time|today/i); expect(web.view()).toHaveLength(1);
+  await web.end(true, true); w.db.prepare("insert into usage (day, web) values (?, 600) on conflict (day) do update set web = 600").run(local(Date.now(), "Asia/Singapore").day); expect(await web.left()).toBe(0); a.sent.length = 0; await a.msg({ t: "see", n: 2, call: true }); expect(a.last("pic").d.length).toBeGreaterThan(500); await a.msg({ t: "show", tab: web.on }); expect(web.live).toBe(false); expect(a.last("oops").say).toMatch(/time|today/i); expect(web.view()).toHaveLength(1);
 });
 real("pointing tells him what you mean, and never a password or a private page", { timeout: 50000 }, async () => {
   const s = await w.add({ name: "Shop", url: site.url }), web = pc.agent.web as any, a = watcher(); await web.open(s, null, "/contact"); await beat(400); await a.msg({ t: "point", tab: web.on, x: 40, y: 30 }); const p = a.last("pointed"); expect(p.box).toHaveLength(4); const run = async (q: string) => { plan = [{ content: "Okay." }]; await pc.agent.fetch(new Request("https://a/run", { method: "POST", body: JSON.stringify({ q, said: 1 }) })); await pc.quiet(); return JSON.stringify(asked.at(-1).messages.at(-1)); };

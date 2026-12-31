@@ -1,6 +1,8 @@
 /** Draws a whole website from checked facts, clean photos and one of three ideas. Plain HTML, CSS and a little JavaScript, with nothing from anywhere else. */
 export type Item = { name: string; price: string; note: string; /** Sold out for now. */ out?: boolean };
-export type Look = { kind: "object" | "photo" | "words"; title: string; why: string; head: string; line: string; tint: string; /** 0 to 100. */ move: number; words: number };
+export type Look = { kind: "object" | "photo" | "words"; title: string; why: string; head: string; line: string; tint: string; /** 0 to 100. */ move: number; words: number; feel?: Feel };
+/** The feel of a style the owner likes. What isn't there stays as the shop's own look has it. */
+export type Feel = { style: number; near: number; face?: "thin" | "serif" | "chunky" | "tall" | "text"; round?: number; air?: number; big?: number; slow: number; /** The page itself is dark, or nearly white. */ ground?: "dark" | "pale" };
 /** Everything the owner or the business may change later without a new design. */
 export type Content = { name: string; does: string; head: string; line: string; where: string; hours: string; buy: string; famous: string; items: Item[]; words: string[]; photos: { id: string; w: number; h: number; tint: string }[]; parts: string[] };
 
@@ -12,11 +14,11 @@ export function hex([h, s, l]: Hsl) { const k = (n: number) => (n + h / 30) % 12
 const lum = (x: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 export const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 /** One colour that fills the screen, one that supports it, and one sharp accent. Words on each always have enough contrast. */
-export function colours(tint: string, kind: Look["kind"]) {
-  const [h, s] = hsl(tint), dull = s < 0.12, hue = h, sat = dull ? 0.06 : Math.max(0.42, Math.min(0.86, s)), [, , l0] = hsl(tint);
-  const field = kind === "photo" ? hex([hue, dull ? 0.04 : Math.min(0.5, sat), 0.13]) : kind === "object" ? (dull ? tint : hex([hue, Math.max(s, 0.35), Math.max(0.3, Math.min(0.8, l0))])) : hex([hue, dull ? 0.08 : sat, 0.6]);
+export function colours(tint: string, kind: Look["kind"], y?: Feel) {
+  const [h, s] = hsl(tint), dull = s < 0.12, hue = h, sat = dull ? 0.06 : Math.max(y ? s : 0.42, Math.min(0.86, s)), [, , l0] = hsl(tint);
+  const field = y?.ground === "pale" && kind !== "photo" ? hex([hue, Math.min(0.16, s), 0.84]) : kind === "photo" || y?.ground === "dark" ? hex([hue, dull ? 0.04 : Math.min(0.5, sat), 0.13]) : kind === "object" ? (dull ? tint : hex([hue, Math.max(s, y ? 0 : 0.35), Math.max(0.3, Math.min(0.8, l0))])) : hex([hue, dull ? 0.08 : sat, 0.6]);
   const dark = hex([hue, dull ? 0.05 : Math.min(0.55, sat), 0.11]), pale = hex([hue, dull ? 0.08 : Math.min(0.5, sat), 0.95]), on = (c: string) => (contrast(c, dark) >= contrast(c, "#ffffff") ? dark : "#ffffff"); // The accent is a colour people already see next to that one: crimson by yellow, yellow by green and pink, orange by blue.
-  const ah = dull ? 14 : hue >= 20 && hue < 75 ? 350 : hue >= 170 && hue < 270 ? 24 : 46; let acc = hex([ah, 0.88, ah === 350 ? 0.44 : 0.56]);
+  const ah = dull ? 14 : hue >= 20 && hue < 75 ? 350 : hue >= 170 && hue < 270 ? 24 : 46; let acc = y?.ground === "pale" ? tint : hex([ah, y ? Math.min(0.88, s + 0.3) : 0.88, ah === 350 ? 0.44 : 0.56]);
   // Middling colours read badly with black or white on them, so they are moved until the words are clear.
   let f = field; for (let i = 0, [a, b, c] = hsl(field); i < 20 && contrast(f, on(f)) < 5; i++) f = hex([a, b, (c += on(f) === dark ? 0.02 : -0.02)]); if (contrast(acc, f) < 1.7) acc = lum(f) > 0.3 ? dark : pale; { const [a, b, c0] = hsl(acc); for (let i = 0, c = c0; i < 20 && contrast(acc, on(acc)) < 4.6; i++) acc = hex([a, b, (c += on(acc) === dark ? 0.02 : -0.02)]); } return { field: f, ink: on(f), dark, pale, acc, accInk: on(acc) };
 }
@@ -47,7 +49,7 @@ export function page(c: Content, l: Look): string {
   const strip = P > 4 && l.kind !== "words" ? `<section class="strip" aria-label="Photos" tabindex="0">${c.photos.slice(3, 9).map((_, i) => img(c, i + 3, "(min-width: 900px) 34vw, 78vw")).join("")}</section>` : "";
   const where = find ? `<section class="find" id="find"><h2 class="r">Find us</h2><div class="r">${c.where ? `<p class="big">${m("where")}</p><a class="go2" href="${map(`${c.name} ${c.where}`)}" target="_blank" rel="noopener noreferrer">Open the map</a>` : ""}${c.hours ? `<p class="hrs">${m("hours")}</p>` : ""}</div></section>` : "";
   const form = talk ? `<section class="msg" id="say"><h2 class="r">${menu ? "Tell us what you'd like" : "Say hello"}</h2><form class="r" data-fella="message" data-title="Message from the website"><p class="bag" hidden></p><label>Your name<input name="name" autocomplete="name" required maxlength="80"></label><label>Phone or email<input name="contact" autocomplete="tel" required maxlength="120"></label><label class="trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label><label>${menu ? "Anything else?" : "Your message"}<textarea name="message" rows="3" maxlength="1500"${menu ? "" : " required"}></textarea></label><button class="go">Send it</button><p class="after" role="status"></p></form>${c.buy ? `<p class="buy r">${m("buy")}</p>` : ""}</section>` : "";
-  const { field } = colours(l.tint, l.kind);
+  const { field } = colours(l.tint, l.kind, l.feel);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -56,7 +58,7 @@ export function page(c: Content, l: Look): string {
 <title>${esc(c.name)}</title>
 <meta name="description" content="${esc(c.line || c.does)}">
 <meta name="theme-color" content="${field}">
-<link rel="preload" href="type/${FACE[l.kind].file}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="type/${faceOf(l).file}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 <script src="site.js" defer></script>
 </head>
@@ -72,14 +74,16 @@ ${[list, quote, story, strip, where, form].filter(Boolean).join("\n")}
 `;
 }
 export const FACE = { object: { file: "chunky.woff2", name: "Chunky" }, photo: { file: "serif.woff2", name: "Serif" }, words: { file: "tall.woff2", name: "Tall" } } as const;
+const FACES = { thin: { file: "thin.woff2", name: "Thin", weight: 300, wide: 146, most: 25 }, serif: { file: "serif.woff2", name: "Serif", weight: 400, wide: 132, most: 21 }, chunky: { file: "chunky.woff2", name: "Chunky", weight: 400, wide: 104, most: 24 }, tall: { file: "tall.woff2", name: "Tall", weight: 800, wide: 172, most: 40 }, text: { file: "text.woff2", name: "Text", weight: 600, wide: 138, most: 22 } } as const;
+export const faceOf = (l: Look): { file: string; name: string } => (l.feel?.face ? FACES[l.feel.face] : FACE[l.kind]);
 /** How big the name can be before it breaks. The longest word decides. */
 const fit = (s: string, wide: number, most: number, least: number) => { const n = Math.max(...s.split(/\s+/).map((w) => w.length), 1); return Math.round(Math.max(least, Math.min(most, wide / n)) * 10) / 10; };
 export function style(c: Content, l: Look): string {
-  const k = colours(l.tint, l.kind), f = FACE[l.kind], quick = 0.5 + l.move / 125, far = Math.round(10 + l.move * 0.34), big = l.kind === "photo" ? c.head : c.name, vw = fit(big, l.kind === "words" ? 172 : l.kind === "object" ? 104 : 150, l.kind === "words" ? 44 : l.kind === "object" ? 24 : 17, l.kind === "photo" ? 10 : 8.5);
+  const y = l.feel, z = y?.face ? FACES[y.face] : null, k = colours(l.tint, l.kind, y), f = faceOf(l), quick = 0.5 + l.move / 125, far = Math.round(10 + l.move * 0.34), big = l.kind === "photo" ? c.head : c.name, vw = z ? fit(big, z.wide, (l.kind === "photo" ? 0.72 : 1) * z.most * (y!.big ? 0.72 + y!.big / 240 : 1), 8.5) : fit(big, l.kind === "words" ? 172 : l.kind === "object" ? 104 : 150, l.kind === "words" ? 44 : l.kind === "object" ? 24 : 17, l.kind === "photo" ? 10 : 8.5);
   // A photo melts into its own colour. On another colour it would only glow, so there it is cut into a clean circle.
   const away = (a = "", b = "") => (a && b ? [1, 3, 5].reduce((s, i) => s + Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)), 0) : 0), cut = away(c.photos[0]?.tint, k.field) > 70;
   return `/* ${l.title.replace(/[*/]/g, "")} */
-@font-face { font-family: "${f.name}"; src: url("type/${f.file}") format("woff2"); font-weight: ${l.kind === "words" ? "100 900" : "400"}; font-display: swap; }
+@font-face { font-family: "${f.name}"; src: url("type/${f.file}") format("woff2"); font-weight: ${z ? (z.weight === 400 ? "400" : "100 900") : l.kind === "words" ? "100 900" : "400"}; font-display: swap; }
 @font-face { font-family: "Text"; src: url("type/text.woff2") format("woff2"); font-weight: 300 900; font-display: swap; }
 :root { --c: ${k.field}; --ink: ${k.ink}; --dark: ${k.dark}; --pale: ${k.pale}; --a: ${k.acc}; --ai: ${k.accInk}; --gap: 20px; --big: "${f.name}", "Text", system-ui, sans-serif; --out: cubic-bezier(.2,.8,.2,1); --spring: cubic-bezier(.3,1.5,.5,1); }
 * { box-sizing: border-box; margin: 0; }
@@ -132,10 +136,17 @@ h1 { font-size: ${vw}vw; line-height: .82; letter-spacing: -.02em; text-transfor
 .it { padding: 14px var(--gap); min-height: 84px; transition: transform .38s var(--out); } .it.on { transform: translate3d(14px, 0, 0); } .menu .n { font: 800 clamp(34px, 10.4vw, 92px)/.94 var(--big); text-transform: uppercase; } .menu .n small { text-transform: none; } .menu .p { font: 700 clamp(24px, 6.4vw, 54px)/1 var(--big); }
 .say { background: var(--pale); } blockquote { font-size: clamp(54px, 17vw, 190px); line-height: .88; text-transform: uppercase; } .story { background: var(--dark); color: #fff; } .story .big { font-size: clamp(38px, 11vw, 104px); line-height: .96; }
 h2 { font-size: clamp(50px, 16vw, 150px); line-height: .86; text-transform: uppercase; } .find { background: var(--a); color: var(--ai); } .find .go2, .find .hrs { color: inherit; } .msg { background: var(--pale); }
-@media (min-width: 900px) { :root { --gap: 48px; } section { padding: 110px var(--gap); } .menu { padding: 0; } h1 { font-size: min(${(vw * 0.72).toFixed(1)}vw, 420px); } .hero .line { font-size: 24px; } .find, .msg { display: grid; grid-template-columns: 1fr 1fr; gap: 0 64px; } .buy { grid-column: 2; } }`}
+@media (min-width: 900px) { :root { --gap: 48px; } section { padding: 110px var(--gap); } .menu { padding: 0; } h1 { font-size: min(${(vw * 0.72).toFixed(1)}vw, 420px); } .hero .line { font-size: 24px; } .find, .msg { display: grid; grid-template-columns: 1fr 1fr; gap: 0 64px; } .buy { grid-column: 2; } }`}${y ? wear(y, z, l.kind) : ""}
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } .js .r { opacity: 1; transform: none; } }
 `;
 }
+/** What a feel changes on top of the look: letters, corners, air and how long things take. */
+const wear = (y: Feel, z: (typeof FACES)[keyof typeof FACES] | null, kind: Look["kind"]) => `
+.js .r { transition-duration: ${Math.max(0.25, Math.min(1.4, y.slow || 0.3)).toFixed(2)}s; }${z ? `
+h1, h2, .big, blockquote, .menu .n, footer b { font-weight: ${z.weight}; letter-spacing: ${z.name === "Thin" ? "-.035em" : "-.02em"};${z.name === "Tall" ? "" : " text-transform: none;"} }${z.name === "Tall" ? "" : `
+h1 { line-height: ${z.name === "Thin" ? "1" : ".98"}; }${kind === "words" ? ` h2 { font-size: clamp(40px, 11vw, 104px); line-height: 1; } blockquote { font-size: clamp(38px, 10.5vw, 112px); line-height: 1.02; } .menu .n { font-size: clamp(27px, 7.6vw, 62px); line-height: 1.06; } .menu .p { font-family: var(--big); font-weight: ${z.weight}; } .story .big { font-size: clamp(30px, 8vw, 70px); line-height: 1.08; }` : ""}`}` : ""}${y.round !== undefined ? `
+.go { border-radius: ${Math.min(30, y.round)}px; } .side img, .story .pic img { border-radius: ${Math.min(26, y.round)}px; }` : ""}${y.air !== undefined ? `
+${kind === "words" ? "section:not(.menu):not(.strip)" : "section:not(.strip)"} { padding-block: ${Math.round(44 + y.air * 0.62)}px; }` : ""}`;
 /** The same small script for every look: things come in once, taps pick things, and the form is sent. */
 export const SCRIPT = `(function () {
   var d = document, calm = matchMedia("(prefers-reduced-motion: reduce)").matches, all = [].slice.call(d.querySelectorAll(".r"));
@@ -162,6 +173,6 @@ export const SCRIPT = `(function () {
 export type File1 = { text?: string; pic?: string; type: string; face?: string };
 /** Every file of one website. */
 export function draw(c: Content, l: Look): Record<string, File1> {
-  const o: Record<string, File1> = { "index.html": { text: page(c, l), type: "text/html" }, "site.css": { text: style(c, l), type: "text/css" }, "site.js": { text: SCRIPT, type: "text/javascript" }, "content.json": { text: JSON.stringify(c, null, 1), type: "application/json" }, [`type/${FACE[l.kind].file}`]: { face: FACE[l.kind].file, type: "font/woff2" }, "type/text.woff2": { face: "text.woff2", type: "font/woff2" } };
+  const o: Record<string, File1> = { "index.html": { text: page(c, l), type: "text/html" }, "site.css": { text: style(c, l), type: "text/css" }, "site.js": { text: SCRIPT, type: "text/javascript" }, "content.json": { text: JSON.stringify(c, null, 1), type: "application/json" }, [`type/${faceOf(l).file}`]: { face: faceOf(l).file, type: "font/woff2" }, "type/text.woff2": { face: "text.woff2", type: "font/woff2" } };
   for (const p of c.photos) for (const [n, k] of [[480, "s"], [960, "m"], [1600, "b"]] as const) o[`img/${p.id}-${n}.jpg`] = { pic: `${p.id}-${k}`, type: "image/jpeg" }; return o;
 }

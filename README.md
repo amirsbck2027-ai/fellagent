@@ -131,6 +131,14 @@ One small AI question reads the name, prices and hours. They count as facts to c
 
 The photo stays private and can't be put on a website. A shop you don't keep is forgotten after 30 days, and "Delete everything about this shop" takes the photo, facts, draft and lead in one go. The code is in `worker/snap.ts` and `web/snap.tsx`.
 
+## Styles you like
+
+Show him a site or a screenshot you like, and he learns the feel: the mood of the colours, the kind of letters, the empty space and how fast things move. He looks at a site once, at phone and laptop width, and only looks. A screenshot is measured on your phone. Only 40 by 76 dots of colour are sent, too few to read a word in. The AI gets numbers and your note, never the page.
+
+The logo, name, photos, drawings, words, code, font files and page order stay behind. He uses free typefaces that come with Fella (`public/type`). A style is put on the shop's own idea, on a copy, and the slider goes from a hint to about the same feel.
+
+Before you see it, plain code compares the first screen as a small grey picture, the order of the parts, the exact colours and the words. If two are close, he throws it away and starts again, twice at most. For that he keeps a tiny grey picture, the kinds of parts, and scrambled numbers for the words. Styles stay until you wipe them, or for a year without use. The code is in `worker/feel.ts`, `worker/styles.ts` and `web/styles.tsx`.
+
 ## Working on it
 
 ```sh

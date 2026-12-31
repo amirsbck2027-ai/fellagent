@@ -5,7 +5,9 @@
 import { all, local, one, run, scrub, settings, short, type Env, type Site } from "./db";
 import { FAR_MONTH, farKey, farOpen, farSpent } from "./far";
 import { call, KEEP, type El, type Seen } from "./page";
+import { PH, PW } from "./feel";
 import { openAddress } from "./links";
+import type { Sight } from "./styles";
 import type { Op, PagePart } from "./ideas";
 import { keep, password, unlock, usedLogin, type Login } from "./locked/vault"; import { browsed } from "./locked/purse";
 
@@ -33,6 +35,15 @@ async function launch(env: Env, far = ""): Promise<{ ws: any; close(): Promise<u
   const base = "https://browser/v1/devtools/browser", r = await env.BROWSER.fetch(`${base}?keep_alive=120000`, { method: "POST" }), t = await r.text(); if (!r.ok) { console.error("browser", r.status, t.slice(0, 300)); throw new Error(r.status === 429 ? "Cloudflare says my browser has been used too much for now. Try again in a minute, or tomorrow if today's free time has run out." : "My browser didn't start. Try again in a minute."); }
   const id = JSON.parse(t).sessionId as string, up: any = await env.BROWSER.fetch(`${base}/${id}`, { headers: { Upgrade: "websocket" } }); if (!up.webSocket) throw new Error("My browser didn't start. Try again in a minute."); up.webSocket.accept(); return { ws: up.webSocket, close: () => env.BROWSER!.fetch(`${base}/${id}`, { method: "DELETE" }) };
 }
+
+/** Looks at a page and says only numbers about it, the kinds of its parts in order, and its words for the comparison. */
+const MEASURE = `(()=>{const seen=(e)=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>4&&r.height>4&&s.visibility!=="hidden"&&s.opacity!=="0"},top=(e)=>e.getBoundingClientRect().top<innerHeight,own=(e)=>[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim().length>1),L=[...document.querySelectorAll("body *")].slice(0,4000),T=L.filter(e=>own(e)&&seen(e)&&top(e)).map(e=>({e,s:getComputedStyle(e)})).sort((a,b)=>parseFloat(b.s.fontSize)-parseFloat(a.s.fontSize)),h=T[0],mid=(l)=>{l.sort((a,b)=>a-b);return l.length?l[l.length>>1]:0};
+let serif=false,tall=false;if(h){const f=h.s.fontFamily.toLowerCase().split(",").map(x=>x.replace(/["']/g,"").trim()),g=f.find(x=>/^(serif|sans-serif|system-ui|ui-serif)$/.test(x));serif=(g==="serif"||g==="ui-serif"||/(serif|times|georgia|garamond|playfair|didot|bodoni|caslon|baskerville|fraunces|canela|tiempos|gloock|lora|merriweather)/.test(f[0]||""))&&!/sans/.test(f[0]||"");const c=document.createElement("canvas").getContext("2d");c.font=h.s.fontWeight+" 100px "+h.s.fontFamily;tall=c.measureText("HOMESTEAD").width/900<0.5}
+const B=L.filter(e=>/^(BUTTON|IMG|A|INPUT|VIDEO)$/.test(e.tagName)&&seen(e)&&e.getBoundingClientRect().height>28).slice(0,60).map(e=>Math.min(40,parseFloat(getComputedStyle(e).borderTopLeftRadius)||0)),D=L.slice(0,1500).flatMap(e=>{const s=getComputedStyle(e);return (s.transitionDuration+","+s.animationDuration).split(",").map(x=>x.trim().endsWith("ms")?parseFloat(x)/1000:parseFloat(x))}).filter(x=>x>0.05&&x<4);
+const big=(l)=>l.filter(e=>{const r=e.getBoundingClientRect();return r.height>140&&r.width>innerWidth*0.6});let P=big([...document.querySelectorAll("section,body>header,main>header,main>div,main>article")]).filter((e,i,a)=>!a.some(x=>x!==e&&x.contains(e)));if(P.length<3){let x=document.body;for(let i=0;i<8;i++){const k=big([...x.children]);if(k.length===1)x=k[0];else{if(k.length)P=k;break}}}
+P=P.filter(e=>e.tagName!=="FOOTER").sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top);const kind=(e,i)=>{if(!i)return"hero";const t=(e.innerText||"").trim(),w=t.split(/\\s+/).length,q=(s)=>e.querySelectorAll(s).length;if(q("textarea,input[type=email],input[type=tel]"))return"msg";if((t.match(/[$€£]\\s?\\d|\\d[.,]\\d\\d\\b/g)||[]).length>=3||/\\bmenu\\b/i.test(e.id+" "+e.className))return"menu";if(q("iframe[src*=map]")||/\\b(find us|visit us|opening hours|address|directions)\\b/i.test(t.slice(0,300)))return"find";if(q("blockquote")||/^[\"“]/.test(t))return"say";if(q("img,video,picture")>=3&&w<60)return"strip";return"story"};
+const order=P.slice(0,12).map(kind).filter((x,i,a)=>x!==a[i-1]),text=(document.body.innerText||"").trim(),first=T.map(x=>[...x.e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ")).join(" ").trim().split(/\\s+/).filter(Boolean).length;
+return JSON.stringify({serif,tall,size:h?parseFloat(h.s.fontSize):0,weight:h?Number(h.s.fontWeight)||400:400,round:mid(B),slow:mid(D),count:first,order,text:text.slice(0,12000),wall:!!document.querySelector("input[type=password]")&&text.length<1500})})()`;
 
 /** A tab whose browser was closed to save time. It opens again, signed in, when it is needed. */
 export type Asleep = { /** Real people's details may be on it, so nothing about how it looked is ever written down. */ closed: boolean; id: number; site: string; login: string; path: string; wide: boolean; url: string; title: string; view: object };
@@ -159,6 +170,14 @@ export class Web {
   async glance(url: string): Promise<{ html: string; url: string }> {
     const t = await this.open(null, null, url, false, true, 0, true); try { await this.calm(t, 6000); const get = async (e: string) => String((await this.cdp!.send("Runtime.evaluate", { expression: e, returnByValue: true }, t.ses)).result.value ?? ""); return { html: (await get("document.documentElement.outerHTML")).slice(0, 3_000_000), url: await get("location.href") }; } finally { await this.close(t.id); }
   }
+  /** A page the owner likes, at phone and laptop width. He only looks: no taps, no typing, nobody signed in. */
+  async feel(url: string): Promise<Sight> {
+    const t = await this.open(null, null, url, false, true, 0, true); try { await this.calm(t, 7000); await wait(900); const go = async () => JSON.parse(String((await this.cdp!.send("Runtime.evaluate", { expression: MEASURE, returnByValue: true }, t.ses)).result.value)), code = (await this.read(t)).code, m = await go(), pic = await this.photo(t, 62); t.wide = true; await this.size(t); await this.calm(t, 3000); const w = await go().catch(() => m); return { ...m, code, pic, pix: await this.shrunk(pic), round: Math.max(m.round, w.round), slow: Math.max(m.slow, w.slow), size: Math.max(m.size, w.size * 0.5) }; } finally { await this.close(t.id); }
+  }
+  /** How a private draft looks at the top, as a few dots. */
+  async dots(url: string): Promise<string> { const t = await this.open(null, null, url, false, true, 0, true); try { await this.calm(t, 6000); await wait(500); return await this.shrunk(await this.photo(t, 62)); } finally { await this.close(t.id); } }
+  /** A photo as 40 by 76 dots, worked out inside an empty page. */
+  private async shrunk(d: string): Promise<string> { const c = this.cdp!, { browserContextId } = await c.send("Target.createBrowserContext", { disposeOnDetach: true }); try { const { targetId } = await c.send("Target.createTarget", { url: "about:blank", browserContextId }), { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true }), js = `(async()=>{const i=new Image();i.src="data:image/jpeg;base64,"+${JSON.stringify(d)};await i.decode();const c=new OffscreenCanvas(${PW},${PH}),x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(i,0,0,${PW},${PH});const p=x.getImageData(0,0,${PW},${PH}).data;let s="";for(let k=0;k<p.length;k+=4)s+=String.fromCharCode(p[k],p[k+1],p[k+2]);return btoa(s)})()`; return String((await c.send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true }, s, 12000)).result.value ?? ""); } finally { await c.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {}); } }
   /** How much of two pictures differs, from 0 to 1. Worked out inside an empty page. */
   async apart(a: string, b: string, near: boolean): Promise<number> {
     await this.start(near); const c = this.cdp!, { browserContextId } = await c.send("Target.createBrowserContext", { disposeOnDetach: true });
