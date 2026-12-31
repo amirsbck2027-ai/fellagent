@@ -530,7 +530,7 @@ button.t{ min-height:44px }
 .sheet1 .gr{ display:grid; grid-template-columns:repeat(3, 1fr); padding:0 }
 .sheet1 .gr b{ height:21px; border:solid #e9e9ed; border-width:0 1px 1px 0 }
 .sheet1 .gr b:nth-child(-n+3){ background:#d8efdf }
-.keys{ display:grid; gap:12px }
+div.keys{ display:grid; gap:12px }
 .key1{ position:relative; display:grid; grid-template-columns:58px 1fr; column-gap:16px; align-items:center; padding:18px; border-radius:24px; background:var(--fill); text-align:left }
 .key1 > :not(em){ grid-column:2; min-width:0 }
 .key1 > i{ grid-row:1 / 4; grid-column:1 !important; width:58px; height:58px; border-radius:29px; background:var(--skyi); color:var(--bg); display:grid; place-items:center; font:600 24px/1 var(--f) }
