@@ -6,7 +6,7 @@ import { all, local, one, run, scrub, settings, short, type Env, type Site } fro
 import { FAR_MONTH, farKey, farOpen, farSpent } from "./far";
 import { call, KEEP, type El, type Seen } from "./page";
 import { openAddress } from "./links";
-import { keep, password, unlock, type Login } from "./vault";
+import { keep, password, unlock, usedLogin, type Login } from "./locked/vault"; import { browsed } from "./locked/purse";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Things that change something even though the page would treat them as an ordinary link or button. */
@@ -72,9 +72,9 @@ export class Web {
   async end(close = true, keep = false) {
     if (!keep) this.asleep = []; const c = this.cdp; if (!c) return void (keep || this.screen.change()); const was = this.on;
     if (keep) for (const t of this.tabs) if (!t.quiet) { let path = "/", url = t.url; try { const u = new URL(t.url); if (this.mine(t, t.url) && u.protocol !== "about:") path = t.site ? u.pathname + u.search + u.hash : u.href; else url = t.site?.url ?? ""; } catch {} if (t.site || /^http/.test(path)) this.asleep.push({ closed: !!t.site?.private || !this.canRead(t), id: t.id, site: t.site?.id ?? "", login: t.login?.id ?? "", path, wide: t.wide, url, title: t.title, view: { ...this.seen(t), url, loading: false, ask: "", asleep: true } }); }
-    this.cdp = null; clearInterval(this.clock); const s = Math.round((Date.now() - this.began) / 1000), day = local(Date.now(), (await settings(this.env)).tz).day; this.began = 0; this.tabs = []; this.on = this.asleep.some((z) => z.id === was) ? was : this.asleep.at(-1)?.id ?? 0; this.casting = 0;
+    this.cdp = null; clearInterval(this.clock); const s = Math.round((Date.now() - this.began) / 1000); this.began = 0; this.tabs = []; this.on = this.asleep.some((z) => z.id === was) ? was : this.asleep.at(-1)?.id ?? 0; this.casting = 0;
     if (close) { if (!this.far) await c.send("Browser.close", {}, undefined, 3000).catch(() => {}); try { c.ws.close(); } catch {} } await this.shut().catch(() => {});
-    const col = this.far ? "far" : "web"; await run(this.env, `insert into usage (day, ${col}) values (?, ?) on conflict (day) do update set ${col} = ${col} + excluded.${col}`, day, s); this.farUsed = -1; this.today = ""; this.screen.change();
+    await browsed(this.env, this.far ? "far" : "web", s); this.farUsed = -1; this.today = ""; this.screen.change();
   }
   private event(m: string, p: any, s?: string) {
     if (m === "Target.attachedToTarget") return void this.child(p, s); const t = this.tabs.find((x) => x.ses === s) ?? (s ? this.kids.get(s) : undefined); if (!t) { if (m === "Fetch.requestPaused") this.cdp?.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s).catch(() => {}); return; }
@@ -187,7 +187,7 @@ export class Web {
     const who = await unlock(this.env, l), site = t.site!; await this.nav(t, new URL(l.url || "/", site.url).href); let f = await this.js(t, "login"); const put = async (w: "u" | "p", v: string) => { if (!this.mine(t, (f = await this.js(t, "login")).where) || !this.mine(t, f.action)) throw new Error("The sign-in form would send the password somewhere else, so I stopped."); const at = await this.js(t, "spot", w); if (at) this.screen.move({ tab: t.id, ...at, do: "type", say: w === "u" ? "Signing in" : "Password" }); await this.js(t, "into", w); await this.cdp!.send("Input.insertText", { text: v }, t.ses); };
     if (!f.u && !f.p) throw new Error(`I can't find where to sign in on ${new URL(t.url).pathname}. Set the sign-in page in this login's settings.`); t.write = true;
     try { if (f.u) await put("u", who.user); if (!f.p) { await this.js(t, "enter"); await this.calm(t); f = await this.js(t, "login"); if (!f.p) throw new Error("The password box never showed up. This site may sign in another way."); } await put("p", who.pass); await this.js(t, "enter"); await this.calm(t, 14000); for (let i = 0; i < 12 && (await this.js(t, "login")).p; i++) await wait(500); } finally { t.write = false; }
-    const bad = (await this.js(t, "login")).p; await run(this.env, "update logins set state = ?, used_at = ? where id = ?", bad ? "bad" : "ok", Date.now(), l.id); if (bad) throw new Error(`${site.name} didn't accept the ${l.role} login.`);
+    const bad = (await this.js(t, "login")).p; await usedLogin(this.env, l.id, !bad); if (bad) throw new Error(`${site.name} didn't accept the ${l.role} login.`);
   }
   private async point(t: Tab, i: number, what: string, say: string) { const a = await this.js(t, "at", i); if (!a) throw new Error("That isn't on the page any more."); this.screen.move({ tab: t.id, x: a.x, y: a.y, do: what, say }); await wait(this.screen.watched() ? 420 : 60); return a; }
   private async tap(t: Tab, i: number, say: string) { await this.flat(t); const a = await this.point(t, i, "tap", say); if (a.hit) { const m = (type: string, more = {}) => this.cdp!.send("Input.dispatchMouseEvent", { type, x: a.x, y: a.y, button: "left", clickCount: 1, ...more }, t.ses); await m("mouseMoved", { button: "none" }); await m("mousePressed"); await m("mouseReleased"); if (await this.landed(t)) return; } await this.js(t, "press", i); if (!(await this.landed(t))) throw new Error(`I pressed “${say}”, but the page didn't take it.`); }

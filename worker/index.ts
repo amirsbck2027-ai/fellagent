@@ -1,4 +1,4 @@
-import { addPasskey, bye, challenge, checkPasskey, keyReady, keyRight, signedIn, start } from "./auth";
+import { addPasskey, bye, challenge, checkPasskey, keyReady, dropPasskey, keyRight, signedIn, signOut, signOutOthers, start } from "./locked/auth";
 import { chat, draft, explain, plainly, quick, Stop } from "./ai";
 import { agent, all, DAY, dayStart, DEFAULTS, HOUR, intl, local, one, owner, prepare, run, safeUrl, getMeta, setMeta, settings, short, tell, Told, token, type Env, type Settings, type Site } from "./db";
 import { FAR_MONTH, farKey, farSpent } from "./far";
@@ -20,7 +20,10 @@ import { careView, doorApi, locksView } from "./care";
 import { makerPost, makes, view } from "./maker";
 import { pushHost, send, vapid } from "./push";
 import { report } from "./report";
-import { keep, logins } from "./vault";
+import { answerCard, needYes, settle } from "./locked/cards";
+import { saveSettings } from "./locked/settings";
+import { up } from "./up";
+import { dropLogin, dropLogins, keep, logins } from "./locked/vault";
 import { ext, MIME } from "./make";
 import { act, check, minute } from "./watch";
 export { Agent } from "./agent";
@@ -109,7 +112,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
   if (!me) return bad("Sign in first.", 401);
 
   switch (`${m} ${a}`) {
-    case "POST logout": await run(env, "delete from sessions where hash = ?", me); if (env.AGENT) await tell(env, "/off", { drop: true }); return bye();
+    case "POST logout": await signOut(env, me); if (env.AGENT) await tell(env, "/off", { drop: true }); return bye();
     case "GET passkey": return ok({ challenge: await challenge(env) });
     case "POST passkey": try { await addPasskey(env, req, b); return ok(); } catch { return bad("That didn't work. Try again."); }
     case "GET home": return ok(await home(env));
@@ -120,9 +123,9 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "POST site": {
       if (!id) { const o = siteFields(b); if (typeof o === "string") return bad(o); if (!o.name || !o.url) return bad("A name and an address are needed."); const n = `${slug(o.name)}-${token(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`; await run(env, "insert into sites (id, name, url, secret, pubkey, created_at) values (?, ?, ?, ?, ?, ?)", n, o.name, o.url, token(32), token(12), Date.now()); await patch(env, "sites", n, o); const s = await one<Site>(env, "select * from sites where id = ?", n); later(settings(env).then((x) => check(env, s!, x.tz))); await queue(env, n, "look"); return ok({ id: n }); }
       const s = await one<Site>(env, "select * from sites where id = ?", id); if (!s) return bad("That site is gone.", 404);
-      if (sub === "add") { try { const f = await addWeb(env, s, url.origin), r = await run(env, "insert into actions (type, target, say, at, data) values ('code', ?, ?, ?, ?)", s.id, f.title, Date.now(), JSON.stringify(f)); await run(env, "insert into chats (role, text, at, free, action_id) values ('fella', ?, ?, 1, ?)", `I've written the line into ${s.name}'s page. Say yes and I'll put it on a separate copy first.`, Date.now(), r.meta.last_row_id); return ok({ card: r.meta.last_row_id }); } catch (e) { return bad(short((e as Error).message, 240)); } }
+      if (sub === "add") { try { const f = await addWeb(env, s, url.origin), card = await needYes(env, { type: "code", target: s.id, say: f.title, data: f }); await run(env, "insert into chats (role, text, at, free, action_id) values ('fella', ?, ?, 1, ?)", `I've written the line into ${s.name}'s page. Say yes and I'll put it on a separate copy first.`, Date.now(), card); return ok({ card }); } catch (e) { return bad(short((e as Error).message, 240)); } }
       if (sub === "check") return ok(await check(env, s, (await settings(env)).tz)); if (sub === "rotate") { await run(env, "update sites set secret = ?, pubkey = ? where id = ?", token(32), token(12), id); return ok(); }
-      if (sub === "delete") { await env.DB.batch(["checks", "days", "events", "issues", "logins", "looks", "shots", "seen", "visits", "requests", "forms"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(id)).concat(env.DB.prepare("delete from sites where id = ?").bind(id))); return ok(); }
+      if (sub === "delete") { await env.DB.batch(["checks", "days", "events", "issues", "looks", "shots", "seen", "visits", "requests", "forms"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(id)).concat(dropLogins(env, id), env.DB.prepare("delete from sites where id = ?").bind(id))); return ok(); }
       const o = siteFields(b); if (typeof o === "string") return bad(o); if (o.url && o.url !== s.url) Object.assign(o, { facts_at: 0, last_at: 0 }); await patch(env, "sites", id, o); return ok();
     }
     case "GET events": { const k = url.searchParams.get("kind"), before = Number(url.searchParams.get("before")) || Date.now() + DAY, l = await all(env, `select id, site_id, kind, title, body, who, n, at, issue_id, read from events where at < ?${k === "message" ? " and kind in ('message', 'urgent', 'request')" : ""} order by at desc limit 40`, before); return ok({ events: l.map((e) => ({ ...e, body: short(e.body, 160) })) }); }
@@ -151,14 +154,14 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     }
     case "POST file": if (sub === "delete" && env.AGENT) await agent(env, `/file/${id}`, { method: "DELETE" }); return ok();
     case "GET logins": return ok({ logins: await logins(env, id) });
-    case "POST logins": { const s = await one<Site>(env, "select * from sites where id = ?", id); if (!s) return bad("That site is gone.", 404); if (sub === "delete") { await run(env, "delete from logins where id = ? and site_id = ?", String(b.id), id); if (env.AGENT) await tell(env, "/off"); return ok(); } try { return ok({ id: await keep(env, s, b) }); } catch (e) { return bad((e as Error).message); } }
+    case "POST logins": { const s = await one<Site>(env, "select * from sites where id = ?", id); if (!s) return bad("That site is gone.", 404); if (sub === "delete") { await dropLogin(env, id, String(b.id)); if (env.AGENT) await tell(env, "/off"); return ok(); } try { return ok({ id: await keep(env, s, b) }); } catch (e) { return bad((e as Error).message); } }
     case "GET actions": return ok({ actions: (await all(env, "select a.*, s.name site from actions a left join sites s on s.id = a.target order by a.id desc limit 80")).map((x) => ({ ...clean(x), site: x.site })) });
     case "GET replay": { const x = await one(env, "select data from actions where id = ?", +id), d = x?.data?.[0] === "{" ? JSON.parse(x.data) : {}; return ok({ frames: d.frames ?? [] }); }
     case "GET request": { const r = await request(env, +id); if (!r) return bad("That request is gone.", 404); await run(env, "update events set read = 1 where id = ?", +id); return ok({ request: r, by: (await owner(env)).name, link: `${url.origin}/c/${(await one(env, "select token from clients where id = ?", r.client_id))?.token}` }); }
     case "POST request": await setRequest(env, +id, b); return ok();
     case "POST looks": await run(env, "update looks set ok = 1 where site_id = ?", id); return ok();
     case "GET forms": return ok(await formList(env));
-    case "POST forms": { const s = await settings(env); if ("on" in b) { s.forms = !!b.on; await setMeta(env, "settings", JSON.stringify(s)); } if (b.on || b.now) { if (!s.forms) return bad("Turn the test on first."); await plan(env, Date.now(), true); } return ok(await formList(env)); }
+    case "POST forms": { const s = "on" in b ? await saveSettings(env, { forms: !!b.on }) : await settings(env); if (b.on || b.now) { if (!s.forms) return bad("Turn the test on first."); await plan(env, Date.now(), true); } return ok(await formList(env)); }
     case "GET leads": return ok({ leads: await leads(env) });
     case "POST lead": if (sub === "delete") { await run(env, "delete from leads where id = ?", id); return ok(); } try { return ok({ id: await setLead(env, id, b) }); } catch (e) { return bad((e as Error).message); }
     case "GET money": return ok(await money(env));
@@ -170,7 +173,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET routines": return ok({ routines: (await all(env, "select * from routines order by hour")).map((r) => ({ ...r, path: r.path ? JSON.parse(r.path) : [] })) });
     case "POST routine": { if (sub === "delete") { await run(env, "delete from routines where id = ?", +id); return ok(); } if (id) { await run(env, "update routines set active = ? where id = ?", b.active ? 1 : 0, +id); return ok(); } const t = short(b.say, 400); if (!t) return bad("Say what I should do."); await run(env, "insert into routines (say, hour, days) values (?, ?, ?)", t, Math.min(23, Math.max(0, Math.round(+b.hour) || 0)), String(b.days ?? "").replace(/[^0-6]/g, "")); return ok(); }
     case "POST call": if (!(await canCall(env))) return bad("Calls aren't set up yet."); try { await phoneOwner(env, "test", "This is a test call, and nothing is wrong."); return ok(); } catch (e) { return bad((e as Error).message); }
-    case "POST action": { const x = await one(env, "select * from actions where id = ?", +id), take = x && (await run(env, "update actions set state = ? where id = ? and state = 'waiting'", b.yes ? "doing" : "no", +id)); if (!take?.meta.changes) return bad("That's already been answered."); if (!b.yes) return ok(); const work = (async () => { let state = "done", result: string; try { result = await yes(env, x); } catch (e) { state = "failed"; result = short((e as Error).message, 260); } await run(env, "update actions set state = ?, result = ?, done_at = ? where id = ?", state, result, Date.now(), +id); return { state, result }; })(); later(work); return ok(await work); }
+    case "POST action": { const x = await answerCard(env, +id, !!b.yes); if (!x) return bad("That's already been answered."); if (!b.yes) return ok(); const work = (async () => { let state = "done", result: string; try { result = await yes(env, x); } catch (e) { state = "failed"; result = short((e as Error).message, 260); } await settle(env, +id, state, result); return { state, result }; })(); later(work); return ok(await work); }
     case "GET makes": { const on = (await settings(env)).maker; return ok({ on, makes: on ? await makes(env) : [] }); }
     case "GET make": { if (!(await settings(env)).maker) return bad("The website maker is off.", 404); const v = sub === "live" ? await liveView(env, id) : sub === "care" ? await careView(env, id) : sub === "locks" ? await locksView(env, id) : await view(env, id); return v ? ok(v) : bad("That website is gone.", 404); }
     case "POST make": { if (!(await settings(env)).maker) return bad("The website maker is off."); try { return ok(env.AGENT && ["clean", "build", "repo", "keep", "golive", "down", "up", "list", "swap", "copy", "remove"].includes(sub ?? "") ? await tell(env, "/maker", { do: "post", id, sub, b }) : await makerPost(env, id ?? "", sub ?? "", b)); } catch (e) { if (e instanceof Told || e instanceof Stop) return bad(e.message === "LIMIT" ? "This website has reached its spending limit." : e.message); return bad(short((e as Error).message, 200)); } }
@@ -188,8 +191,8 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     }
     case "GET settings": { const s = await settings(env), t = local(Date.now(), s.tz).day; return ok({ settings: s, usage: await all(env, "select * from usage where day > ? order by day", local(Date.now() - 30 * DAY, s.tz).day), today: t, phones: await all(env, "select endpoint, label, at from subs order by at desc"), passkeys: await all(env, "select id, label, at from passkeys order by at desc"), ai: !!env.DEEPSEEK_API_KEY, vercel: !!env.VERCEL_TOKEN, code: !!env.CODE_TOKEN, maker: { previews: !!env.SITES_URL, claude: !!(env.CLAUDE_TASK_URL && env.CLAUDE_TASK_TOKEN && (await getMeta(env, "workshop"))), repos: !!env.SITES_TOKEN, host: !!(env.CLOUDFLARE_SITES_TOKEN && env.CLOUDFLARE_SITES_ACCOUNT), vercel: !!env.VERCEL_SITES_TOKEN }, call: await canCall(env), twilio: twilio(env), tele: await teleView(env), me: await owner(env), agent: !!env.AGENT, web: Number(env.BROWSER_MINUTES) || 10, far: (await farKey(env)) ? { used: await farSpent(env), of: FAR_MONTH } : null, app: !!(await appKeys(env)), voice: await spent(env), check: (await one<{ v: string }>(env, "select v from meta where k = 'browser'"))?.v ?? "", routines: await all(env, "select * from routines order by hour"), sessions: (await one<{ n: number }>(env, "select count(*) n from sessions"))!.n }); }
     case "POST settings": {
-      if (id === "signout") { await run(env, "delete from sessions where hash <> ?", me); if (env.AGENT) await tell(env, "/off", { drop: true }); return ok(); } if (id === "passkeys") { await run(env, "delete from passkeys where id = ?", String(b.id)); return ok(); }
-      const s: any = await settings(env); for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (k in b && typeof b[k] === typeof DEFAULTS[k]) s[k] = b[k]; for (const k of ["quietFrom", "quietTo", "summaryHour"]) s[k] = Math.min(23, Math.max(0, Math.round(s[k]))); if (!["all", "down", "off"].includes(s.calls)) s.calls = "all"; if (!VOICES.includes(s.voice)) s.voice = VOICES[0]; s.cap = Math.min(5, Math.max(0, s.cap)); try { local(0, s.tz); } catch { s.tz = DEFAULTS.tz; } await run(env, "insert or replace into meta (k, v) values ('settings', ?)", JSON.stringify(s)); if (!s.hands && env.AGENT) await tell(env, "/off"); return ok({ settings: s });
+      if (id === "signout") { await signOutOthers(env, me); if (env.AGENT) await tell(env, "/off", { drop: true }); return ok(); } if (id === "passkeys") { await dropPasskey(env, String(b.id)); return ok(); }
+      const s = await saveSettings(env, b); if (!s.hands && env.AGENT) await tell(env, "/off"); return ok({ settings: s });
     }
     case "GET push": return ok({ key: (await vapid(env)).pub });
     case "POST push": {
@@ -203,7 +206,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
 export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(req.url), p = url.pathname.split("/").filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-    try { if (p[0] === "api") { await prepare(env); return await api(req, env, p.slice(1), (x) => ctx.waitUntil(x.catch((e) => console.error("later", String(e))))); } if (p[0] === "r" && p[1]) { await prepare(env); return await report(env, p[1], url.searchParams.get("m"), p[2] === "pic" ? p[3] ?? "" : ""); }
+    try { if (p[0] === "api" && p[1] === "up" && req.method === "GET") return await up(env, p[2]); if (p[0] === "api") { await prepare(env); return await api(req, env, p.slice(1), (x) => ctx.waitUntil(x.catch((e) => console.error("later", String(e))))); } if (p[0] === "r" && p[1]) { await prepare(env); return await report(env, p[1], url.searchParams.get("m"), p[2] === "pic" ? p[3] ?? "" : ""); }
       if (p[0] === "b" && p[1]) { await prepare(env); return await billPage(env, p[1], p[2] ?? ""); } return env.ASSETS.fetch(req); }
     catch (e) { if (e instanceof Told) return bad(e.message); console.error(url.pathname, String((e as Error).stack ?? e)); await fault(env, url.pathname, e as Error).catch(() => {}); return bad("Something went wrong on my side.", 500); }
   },

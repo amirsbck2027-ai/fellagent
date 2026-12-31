@@ -5,6 +5,7 @@ import { keepCode } from "./build";
 import { keepIt, refresh, saveVersion, text, version, type Ref, type Refs, type Version } from "./drafts";
 import { REGIONS, type Content, type File1, type Item } from "./draw";
 import { cleanJpeg } from "./links";
+import { dropLogins } from "./locked/vault";
 import { door, goLive, holdsFella, locks, removeHost, safe, upOf } from "./live";
 import { csv, zip } from "./make";
 import { make, touch, type Make } from "./maker";
@@ -89,7 +90,7 @@ export async function wipe(env: Env, now: number, burn: (ids: string[]) => Promi
     try { await removeHost(env, m); } catch (e) { console.error("wipe", String(e)); if (m.gone_at > now - KEEP - 7 * DAY) continue; await send(env, { title: `Delete ${m.name} at ${m.host === "vercel" ? "Vercel" : "Cloudflare"}`, body: `I wiped my copy, but I can't reach ${upOf(m).script} there. It's closed.`, url: "/sites", tag: `wipe:${m.id}` }).catch(() => 0); }
     const ids = new Set<string>(), s = m.site_id; for (const v of await all<{ files: string }>(env, "select files from versions where make_id = ?", m.id)) for (const r of Object.values(JSON.parse(v.files) as Refs)) if (r.id) ids.add(r.id); for (const p of await all<{ id: string; state: string }>(env, "select id, state from make_pics where make_id = ?", m.id)) for (const x of p.state === "raw" ? [""] : ["-b", "-m", "-s"]) ids.add(p.id + x); for (const x of await all<{ ref: string }>(env, "select ref from sources where make_id = ? and kind in ('photo', 'file')", m.id)) for (const i of x.ref.split(",")) ids.add(i);
     if (s) { for (const x of await all<{ a: string; b: string }>(env, "select pic a, was b from looks where site_id = ?1 union select pic, full from sites where id = ?1 union select pic, photo from requests where site_id = ?1 union select pic, good from issues where site_id = ?1", s)) for (const p of [x.a, x.b]) if (p) for (const k of ["-p", "-l", "-s", "-f"]) ids.add(p.replace(/-[plsf]$/, k)); }
-    await burn([...ids].filter(Boolean)); await env.DB.batch([...["versions", "sources", "make_pics", "builds", "shares", "peeks", "said", "doors"].map((t) => env.DB.prepare(`delete from ${t} where make_id = ?`).bind(m.id)), ...(s ? ["checks", "days", "events", "issues", "logins", "looks", "shots", "seen", "visits", "requests", "forms"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(s)).concat(env.DB.prepare("delete from meta where k like ?").bind(`golive:${s}:%`), env.DB.prepare("delete from sites where id = ?").bind(s)) : []), env.DB.prepare("delete from makes where id = ?").bind(m.id)]);
+    await burn([...ids].filter(Boolean)); await env.DB.batch([...["versions", "sources", "make_pics", "builds", "shares", "peeks", "said", "doors"].map((t) => env.DB.prepare(`delete from ${t} where make_id = ?`).bind(m.id)), ...(s ? ["checks", "days", "events", "issues", "looks", "shots", "seen", "visits", "requests", "forms"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(s)).concat(dropLogins(env, s), env.DB.prepare("delete from meta where k like ?").bind(`golive:${s}:%`), env.DB.prepare("delete from sites where id = ?").bind(s)) : []), env.DB.prepare("delete from makes where id = ?").bind(m.id)]);
   }
 }
 

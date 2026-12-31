@@ -1,5 +1,5 @@
 /** Logins for the sites. They are locked with a key made from OWNER_KEY, which is not in the database, so a copy of the database alone opens nothing. */
-import { all, b64u, bytes, one, run, short, token, unb64u, type Env, type Site } from "./db";
+import { all, b64u, bytes, one, run, short, token, unb64u, type Env, type Site } from "../db";
 export type Login = { id: string; site_id: string; role: string; box: string; url: string; safe: number; made: number; state: string; at: number; used_at: number };
 async function key(env: Env) { const k = await crypto.subtle.importKey("raw", bytes(env.OWNER_KEY!) as BufferSource, "HKDF", false, ["deriveKey"]); return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: bytes("fella") as BufferSource, info: bytes("logins v1") as BufferSource }, k, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); }
 const bind = (site: string, id: string) => bytes(`${site}|${id}`) as BufferSource;
@@ -20,3 +20,6 @@ export async function keep(env: Env, s: Site, b: { id?: string; role?: unknown; 
 }
 /** Long, random, and has every kind of character that sign-up forms ask for. */
 export const password = () => `${token(15).replace(/[-_]/g, "x")}aA7!`;
+export const dropLogin = (env: Env, site: string, id: string) => run(env, "delete from logins where id = ? and site_id = ?", id, site);
+export const dropLogins = (env: Env, site: string) => env.DB.prepare("delete from logins where site_id = ?").bind(site);
+export const usedLogin = (env: Env, id: string, ok: boolean) => run(env, "update logins set state = ?, used_at = ? where id = ?", ok ? "ok" : "bad", Date.now(), id);

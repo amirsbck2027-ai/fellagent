@@ -3,7 +3,7 @@
  * Fella stops himself at 75 hours, so it stays free. Sites that hold personal details never go through it.
  */
 import { meta, one, run, setMeta, type Env } from "./db";
-import { lockUp, lookIn } from "./vault";
+import { lockUp, lookIn } from "./locked/vault";
 export const FAR_MONTH = 75 * 3600; const API = "https://api.onkernel.com/browsers";
 export async function farKey(env: Env): Promise<string> { if (env.KERNEL_API_KEY) return env.KERNEL_API_KEY; const v = await meta(env, "far"); return v ? ((await lookIn<{ key: string }>(env, "far", v))?.key ?? "") : ""; }
 export const farSpent = async (env: Env, month = new Date().toISOString().slice(0, 7)) => (await one<{ n: number }>(env, "select coalesce(sum(far), 0) n from usage where day like ?", `${month}%`))?.n ?? 0;

@@ -2,7 +2,7 @@
 
 Looks after the websites I build. It checks each one from outside, collects errors, messages, sign-ups, forms and payments in one place, sends them to my phone, and answers questions about them.
 
-It runs on Cloudflare: one Worker, one D1 database, one Durable Object for the browser and files, and one timer that fires every minute. Every push to the default branch is tested and goes live by itself.
+It runs on Cloudflare: one Worker, one D1 database, one Durable Object for the browser and files, and one timer that fires every minute. Every push to the default branch is tested and goes live by itself. Other branches are tested too, but the job that has the keys never runs for them. After going live he is asked at `/api/up` for up to two minutes, and if he doesn't answer well the version before comes back by itself.
 
 ## Keys
 
@@ -89,6 +89,6 @@ npm test
 npm run dev      # needs a .dev.vars file with OWNER_KEY and APP_URL=http://localhost:8787
 ```
 
-`worker/` is the server, `web/` is the app, and `connectors/` and `public/fella.js` go on the sites.
+`worker/locked/` holds sign-in, the logins, the yes cards, the spending limit and the settings. Nothing else may write to them, and a test checks that. `worker/` is the server, `web/` is the app, and `connectors/` and `public/fella.js` go on the sites.
 
 To undo a change, revert its commit and push. To go back at once: Cloudflare > Workers > fella > Deployments > Rollback.

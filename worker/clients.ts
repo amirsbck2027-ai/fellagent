@@ -1,4 +1,5 @@
 /** Clients: what they ask for from their own link, the bills they get, and the shops that might be next. */
+import { needYes } from "./locked/cards";
 import { agent, all, DAY, intl, local, one, owner, run, settings, short, tell, token, type Env, type Site } from "./db";
 import { notify } from "./notify";
 import { payload, png } from "./paynow";
@@ -58,7 +59,7 @@ export async function money(env: Env, now = Date.now()) {
 export async function lateBills(env: Env, today: string, now: number) {
   for (const b of await all(env, "select b.*, c.name, c.person, c.phone from bills b join clients c on c.id = b.client_id where b.paid_at = 0 and b.remind = 1 and b.due < ? and b.reminded_at < ? order by b.due limit 5", today, now - 4 * DAY)) {
     const url = `${env.APP_URL ?? ""}/b/${b.token}`, text = `Hi ${b.person || b.name}, a small reminder about ${cash(b.amount)} for ${b.what[0].toLowerCase() + b.what.slice(1)}, which was due ${day(b.due)}. You can pay with PayNow here: ${url}. If it's already on its way, thank you!`; await run(env, "update bills set reminded_at = ? where n = ?", now, b.n);
-    const a = (await run(env, "insert into actions (type, target, say, at, data) values ('remind', ?, ?, ?, ?)", b.client_id, `Remind ${b.name} about ${cash(b.amount)}`, now, JSON.stringify({ text, url: intl(b.phone) ? wa(b.phone, text) : "", bill: b.n }))).meta.last_row_id; await run(env, "insert into chats (role, text, at, free, action_id) values ('fella', ?, ?, 1, ?)", `${b.name} hasn't paid bill no. ${b.n} yet. I wrote a reminder. It only goes if you send it.`, now, a);
+    const a = await needYes(env, { type: "remind", target: b.client_id, say: `Remind ${b.name} about ${cash(b.amount)}`, data: { text, url: intl(b.phone) ? wa(b.phone, text) : "", bill: b.n } }, now); await run(env, "insert into chats (role, text, at, free, action_id) values ('fella', ?, ?, 1, ?)", `${b.name} hasn't paid bill no. ${b.n} yet. I wrote a reminder. It only goes if you send it.`, now, a);
     await notify(env, { kind: `late-${b.n}`, level: "normal", title: `${b.name} is late with ${cash(b.amount)}`, body: "I wrote a reminder. Have a look and send it.", url: "/ask" }, now);
   }
 }

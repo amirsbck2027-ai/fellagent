@@ -5,7 +5,7 @@ import { agent, all, DAY, HOUR, one, run, same, short, token, type Env } from ".
 import { draw, esc, refill, type Content, type File1, type Item, type Look } from "./draw";
 import { factsOf, make, room, spend, store, touch, type Make } from "./maker";
 import { send } from "./push";
-import { lockUp, lookIn } from "./vault";
+import { lockUp, lookIn } from "./locked/vault";
 
 /** Where each file of a version is kept: a text file, one of the photos, or a typeface that comes with Fella. */
 export type Ref = { id?: string; pic?: string; face?: string; type: string; size: number };

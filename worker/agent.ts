@@ -16,7 +16,8 @@ import { farKey, farTry } from "./far";
 import { tryVoice } from "./voice";
 import { links, own } from "./own";
 import { about, putKeys } from "./connect";
-import type { Login } from "./vault";
+import type { Login } from "./locked/vault";
+import { needYes, noteCard, settle, type Need } from "./locked/cards";
 import type { Seen } from "./page";
 
 const fn = (name: string, description: string, properties: object, required: string[]) => ({ type: "function", function: { name, description, parameters: { type: "object", properties, required } } }), str = (description: string) => ({ type: "string", description }), num = (description: string) => ({ type: "integer", description });
@@ -158,18 +159,18 @@ export class Agent {
     }
     return null;
   }
-  private async wait(type: string, target: string, say: string, data: object) { return (await run(this.env, "insert into actions (type, target, say, at, data) values (?, ?, ?, ?, ?)", type, target, short(say, 300), Date.now(), JSON.stringify(data))).meta.last_row_id; }
+  private wait(type: Need, target: string, say: string, data: object) { return needYes(this.env, { type, target, say: short(say, 300), data }); }
   /** Runs something the owner said yes to, then lets the conversation carry on from there. */
   private async agreed(id: number): Promise<{ state: string; text: string }> {
     const x = await one(this.env, "select a.*, c.id chat from actions a left join chats c on c.action_id = a.id where a.id = ? and a.state = 'doing'", id); if (!x) throw new Error("That's already been answered."); if (this.busy) throw new Error("I'm in the middle of something else. Ask me again in a moment."); if (!(await settings(this.env)).hands) throw new Error("You've told me to stay off websites and code. Turn that back on in Settings first.");
     const d = JSON.parse(x.data); this.busy = true; this.halt = false; this.steps = []; this.say = "Doing it now"; void this.state(); let state = "done", text = "", keep: string[] = [];
     try {
-      if (x.type === "web") { const frames: { pic: string; say: string; x?: number; y?: number }[] = (d.frames = []); let r: { tab: number; text: string }; try { r = await this.web.carry(d.plan as Plan, async (p, say, x, y) => { frames.push({ pic: await this.keepPic(un64(p), ""), say, ...(x ? { x: Math.round(x), y: Math.round(y!) } : {}) }); }); } finally { if (frames.length > 1) { d.before = frames[0].pic; d.after = frames.at(-1)!.pic; } await run(this.env, "update actions set data = ? where id = ?", JSON.stringify(d), id); } text = r.text; const t = this.web.tab(r.tab); if (t && this.web.canRead(t)) keep = [await this.save(`After, ${t.site!.name.replace(/[^\w ]/g, "")}.jpg`, un64(await this.web.photo(t)))]; }
+      if (x.type === "web") { const frames: { pic: string; say: string; x?: number; y?: number }[] = (d.frames = []); let r: { tab: number; text: string }; try { r = await this.web.carry(d.plan as Plan, async (p, say, x, y) => { frames.push({ pic: await this.keepPic(un64(p), ""), say, ...(x ? { x: Math.round(x), y: Math.round(y!) } : {}) }); }); } finally { if (frames.length > 1) { d.before = frames[0].pic; d.after = frames.at(-1)!.pic; } await noteCard(this.env, id, d); } text = r.text; const t = this.web.tab(r.tab); if (t && this.web.canRead(t)) keep = [await this.save(`After, ${t.site!.name.replace(/[^\w ]/g, "")}.jpg`, un64(await this.web.photo(t)))]; }
       else if (x.type === "code") { const r = await makeFix(this.env, d as Fix, id); text = r.text; const next = await this.wait("live", d.site, `Put “${d.title}” live${d.keys ? " and set its two Fella keys on its host" : ""}`, { pull: r.pull, repo: d.repo, url: r.url, sha: r.sha, keys: d.keys }); await run(this.env, "insert into chats (role, text, at, free, action_id) values ('fella', ?, ?, 1, ?)", `It's ready on a separate copy, and the live site hasn't changed. You can look at it here first: ${r.url}`, Date.now(), next); }
       else if (x.type === "live") { // The keys go first: the host builds the site the moment the change goes in, and only a build that starts after them can use them.
         const s = d.keys ? await one<Site>(this.env, "select * from sites where id = ?", x.target) : null, keys = s ? ` ${await putKeys(this.env, s, this.env.APP_URL?.replace(/\/$/, "") ?? "")}` : ""; text = (await putLive(this.env, x.target, d.pull, d.repo, d.sha)) + keys; } else throw new Error("I don't know how to do that.");
     } catch (e) { state = "failed"; text = short((e as Error).message, 260); } finally { this.busy = false; this.say = ""; }
-    await run(this.env, "update actions set state = ?, result = ?, done_at = ? where id = ?", state, text, Date.now(), id); if (x.type === "web" && x.chat && this.env.DEEPSEEK_API_KEY) void this.job({ q: `(The owner tapped Yes. Result: ${text} If what they asked for isn't finished, carry on with it. Otherwise look at the page and tell them in one or two short sentences how it turned out.)`, hidden: true, keep }); else { this.tell({ t: "done" }); void this.state(); } return { state, text };
+    await settle(this.env, id, state, text); if (x.type === "web" && x.chat && this.env.DEEPSEEK_API_KEY) void this.job({ q: `(The owner tapped Yes. Result: ${text} If what they asked for isn't finished, carry on with it. Otherwise look at the page and tell them in one or two short sentences how it turned out.)`, hidden: true, keep }); else { this.tell({ t: "done" }); void this.state(); } return { state, text };
   }
 
   /** A picture nobody needs in the list of files. */

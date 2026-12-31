@@ -1,6 +1,6 @@
 /** Connecting Fella's Telegram account, step by step, and ringing with it. Runs inside his durable object, which has the time Telegram needs. */
 import { intl, meta, owner, run, setMeta, type Env } from "./db";
-import { lockUp, lookIn } from "./vault";
+import { lockUp, lookIn } from "./locked/vault";
 import type { Account, Where } from "./tele";
 import type { Sent } from "./tele";
 import { cells } from "./paynow";
