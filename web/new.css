@@ -144,13 +144,17 @@ svg.fella.sleep .fi { transform: scaleY(.16); animation: none; } svg.fella .fz {
   .cols { display: flex; flex-direction: row-reverse; gap: 56px; align-items: flex-start; } .cols > div { flex: 1 1 0; min-width: 0; } .cols > div:nth-child(2) { flex-grow: 1.5; }
 }
 .need, .need.warn, .need.bad { color: var(--fg) !important; } .need.bad small { color: var(--err); }
-.lhold .glass, .dp .glass { transform: translateY(var(--fy, 0%)); transition: transform .8s var(--ease); } .tabbed .ask { padding-bottom: 34px; } .talk { padding-bottom: 104px; } html.typing .ask { padding-bottom: 10px; }
+.lhold .glass, .dp .glass { transform: translateY(var(--fy, 0%)); transition: transform .8s var(--ease); } 
+/* The chat box and everything under it are one solid piece down to the edge of the screen. The bar sits on top of it, so nothing can show in between. */
+.ask::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 26px; background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
+.talk { padding-bottom: 0; } .page.tab:has(.talk) { padding-bottom: calc(var(--askh, 170px) + 30px); min-height: 0; }
+@media (max-width: 899px) { .in-app .ask { bottom: 0; padding-bottom: calc(var(--sb) + 97px); } html.typing .in-app .ask { padding-bottom: calc(var(--sb) + 10px); } }
 .cask { padding-top: calc(var(--st) + 28px); } .tapme { display: block; width: 62%; margin: 0 auto 16px; cursor: crosshair; } .cask textarea { width: 100%; border: 0; font: inherit; resize: none; margin: 0 0 12px; }
 
 /* The keyboard. keys.ts says how much it covers (--kb), how far the page was slid (--vt) and how much is left to see (--vh). */
 html.keys .bar { transform: translateY(var(--vt)); }
 html.keys .tabs, html.keys .dock { display: none; }
-html.keys .ask, html.keys.typing .ask { bottom: 0; padding-bottom: 8px; transform: translateY(calc(var(--kb) * -1)); }
+html.keys .in-app .ask, html.keys.typing .in-app .ask { bottom: 0; padding-bottom: 8px; transform: translateY(calc(var(--kb) * -1)); }
 html.keys .fixed { visibility: hidden; }
 html.keys .fixed:has(.reply) { visibility: visible; padding-bottom: 8px; transform: translateY(calc(var(--kb) * -1)); }
 html.keys main.page::after { content: ""; display: block; height: var(--kb); }
@@ -215,3 +219,4 @@ p.how { display: block; } .sec + .btn, section + .btn { margin-top: 14px; }
 .hello.wait { justify-content: flex-start; } .hello.wait .in { margin-top: auto; } @media (min-width: 900px) { .hello.wait .in { margin-top: auto; } }
 @media (max-width: 899px) and (min-height: 760px) { .hello.wait:has(.join) .perch { top: 12%; left: 50%; scale: 1.15; } }
 @media (max-width: 899px) and (max-height: 640px) { .hello.wait .brand { position: static; margin-bottom: 12px; } .hello.wait h1 { font-size: 30px; line-height: 32px; } .hello.wait { padding-top: 14px; } }
+.stepsat { scroll-margin-top: calc(var(--st) + 64px); } .olist { margin: 0; padding-left: 22px; font-size: 17px; line-height: 30px; }

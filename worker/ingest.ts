@@ -51,6 +51,9 @@ export async function record(env: Env, site: Site, s: Signal, ref: string | null
   return true;
 }
 
+/** When each kind of connection was last heard: the page script, the site's own Supabase, or its server. Kept to a write every ten minutes. */
+const hear = (env: Env, site: string, way: "web" | "db" | "server", now: number) => run(env, "insert into meta (k, v) values (?1, ?2) on conflict (k) do update set v = excluded.v where cast(excluded.v as integer) - cast(meta.v as integer) > 600000", `heard:${way}:${site}`, String(now));
+
 const cors = (o: string) => ({ "access-control-allow-origin": o, vary: "origin", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" });
 export async function ingest(req: Request, env: Env, siteId: string, later: (p: Promise<unknown>) => void): Promise<Response> {
   const origin = req.headers.get("origin") ?? "", now = Date.now(), url = new URL(req.url), signed = req.headers.has("x-fella-sign");
@@ -68,7 +71,8 @@ export async function ingest(req: Request, env: Env, siteId: string, later: (p: 
     if (url.searchParams.get("k") !== site.pubkey || origin !== new URL(site.url).origin) return say(401, "Wrong key or address.");
   }
   let body: any; try { body = JSON.parse(text); } catch { return say(400, "That isn't JSON."); }
-  if (!signed && body?.kind === "visit") { await visit(env, site, req, body, (await settings(env)).tz, now); if (now - site.heard_at > 10 * MIN) await run(env, "update sites set heard_at = ? where id = ?", now, site.id); return say(200); }
+  if (!signed && body?.kind === "visit") { await hear(env, site.id, "web", now); await visit(env, site, req, body, (await settings(env)).tz, now); if (now - site.heard_at > 10 * MIN) await run(env, "update sites set heard_at = ? where id = ?", now, site.id); return say(200); }
+  await hear(env, site.id, signed ? (body?.beat ? "db" : "server") : "web", now);
   const list = (Array.isArray(body?.events) ? body.events : body?.kind ? [body] : []).slice(0, signed ? 25 : 5);
   if (!signed) { // A visitor's browser can be made to lie, so it gets a small daily allowance.
     const day = local(now, (await settings(env)).tz).day, used = site.web_day === day ? site.web_n : 0; if (used >= 300) return say(429, "Daily limit reached.");

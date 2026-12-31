@@ -83,6 +83,7 @@ test("a phone that is gone is forgotten", async () => { const { s } = await read
 test("everyday questions cost nothing", async () => {
   const { s } = await ready(); await w.signal(s, { batch: "1", events: [{ kind: "signup", who: "Mei" }, { kind: "signup", who: "Jun" }, { kind: "error", title: "Boom" }] });
   expect(await quick(w.env, "Who signed up this week?")).toContain("2 people signed up"); expect(await quick(w.env, "What broke today?")).toContain("Boom"); expect(await quick(w.env, "is everything ok")).toContain("1 thing needs a look"); expect(await quick(w.env, "Who hasn't paid?")).toBe("Everyone has paid."); expect(await quick(w.env, "why did shop break")).toBeNull();
+  for (const q of ["the menu is broken on phones", "fix the errors", "add a sign up form", "is the shop map good", "good", "send messages to everyone", "yes js do the whole thing"]) expect(await quick(w.env, q), q).toBeNull();
   await w.api("chat", { text: "What broke today?" }); expect(w.calls.filter((c) => c.url.includes("deepseek"))).toHaveLength(0); expect((await w.api("chat")).chat.at(-1).free).toBe(1);
 });
 test("harder questions look things up, and actions wait for a yes", async () => {
@@ -111,4 +112,8 @@ test("Face ID works, and a replay doesn't", async () => {
 test("small parts", () => {
   expect(scrub("mei@a.com called +65 9123 4567 with S1234567D and ?token=abc&x=1")).toBe("[email] called [number] with [id] and ?token=[hidden]&x=1"); expect(scrub("app.js:1:23456 at 2026-12-31")).toContain("app.js:1:23456"); expect(shape("Order 12 failed")).toBe(shape("Order 9914 failed"));
   expect(peak(Date.UTC(2026, 11, 30, 2))).toBe(true); expect(peak(Date.UTC(2026, 11, 26, 2))).toBe(false); expect(cost({ hit: 0, miss: 1e6, out: 0 }, Date.UTC(2026, 11, 30, 2))).toBe(300000);
+});
+test("visitors to the front page are counted for his own site", async () => {
+  await w.signIn(); const s = await w.add({ name: "App", url: APP }), see = (place: string, ua = "Mozilla/5.0 iPhone") => w.raw("/api/seen", { method: "POST", headers: { origin: APP, "content-type": "application/json", "user-agent": ua, "cf-connecting-ip": "1.2.3.4" }, body: JSON.stringify({ from: "https://www.google.com/", place }) });
+  expect((await w.api(`site/${s.id}`)).counts).toBe(true); expect((await see("/r/secret-link")).status).toBe(200); await see("/join"); await see("/", "Googlebot"); const v = (await w.api(`site/${s.id}`)).visits; expect(v.today).toBe(1); expect(v.from).toEqual([["Google", 1]]); expect(JSON.stringify(w.rows("select * from visits"))).not.toContain("secret-link");
 });

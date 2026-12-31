@@ -1,16 +1,16 @@
 import { addPasskey, bye, challenge, checkPasskey, keyReady, keyRight, signedIn, start } from "./auth";
-import { chat, draft, explain, quick, Stop } from "./ai";
+import { chat, draft, explain, plainly, quick, Stop } from "./ai";
 import { agent, all, DAY, dayStart, DEFAULTS, HOUR, intl, local, one, owner, prepare, run, safeUrl, setMeta, settings, short, tell, Told, token, type Env, type Settings, type Site } from "./db";
 import { FAR_MONTH, farKey, farSpent } from "./far";
 import { hear, hello, speak, spent, VOICES } from "./voice";
-import { fault, linked, own } from "./own";
+import { fault, heard, linked, own } from "./own";
 import { join, waiting } from "./waitlist";
 import { called, canCall, phoneOwner, seen, twilio } from "./calls";
 import { billPage, billsOf, clientApi, leads, makeBill, money, paid, paidClient, preview, request, setLead, setRequest } from "./clients";
 import { formList, plan } from "./forms";
 import { queue } from "./looks";
 import { appKeys, teleView } from "./ring";
-import { visitors } from "./visits";
+import { visitors, visit } from "./visits";
 import { isRepo } from "./code";
 import { ingest } from "./ingest";
 import { pushHost, send, vapid } from "./push";
@@ -86,6 +86,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
   }
   if (m !== "GET" && (req.headers.get("origin") !== url.origin || !req.headers.get("content-type")?.startsWith("application/json"))) return bad("Open this from the app.", 403);
   const b: any = m === "GET" ? {} : await req.json().catch(() => ({})), me = await signedIn(req, env);
+  if (a === "seen" && m === "POST") { if (env.LIMIT_IN && !(await env.LIMIT_IN.limit({ key: `seen ${req.headers.get("cf-connecting-ip") ?? "x"}` })).success) return ok(); const s = await own(env); if (s) await visit(env, s, req, { from: short(b.from, 300), place: b.place === "/join" ? "/join" : "/" }, (await settings(env)).tz); return ok(); }
   if (a === "waitlist" && id === "join" && m === "POST") { if (env.LIMIT_LOGIN && !(await env.LIMIT_LOGIN.limit({ key: `wait ${req.headers.get("cf-connecting-ip") ?? "x"}` })).success) return bad("Too many tries. Wait a minute.", 429); const why = await join(env, b, later); return why ? bad(why) : ok(); }
   if (a === "scan" && m === "POST") { // The sign-in picture on a borrowed screen. The code runs out, and only the account the owner named is accepted.
     const ip = req.headers.get("cf-connecting-ip") ?? "x"; if (env.LIMIT_IN && !(await env.LIMIT_IN.limit({ key: `scan ${ip}` })).success) return bad("Too many tries. Wait a minute.", 429); if (!env.AGENT || !/^[A-Za-z2-9]{6}$/.test(id ?? "")) return bad("That code isn't right.", 404);
@@ -107,7 +108,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET waitlist": return ok({ list: await waiting(env) });
     case "POST waitlist": await run(env, sub === "delete" ? "delete from waitlist where id = ?" : "update waitlist set told_at = ? where id = ?", ...(sub === "delete" ? [+id] : [b.told ? Date.now() : 0, +id])); return ok();
     case "GET links": { const s = await one<Site>(env, "select * from sites where id = ?", id); return s ? ok({ links: await linked(env, s) }) : bad("That site is gone.", 404); }
-    case "GET site": { const s = await site(env, id); if (!s) return bad("That site is gone.", 404); if (sub === "connect") { const x = await one<Site>(env, "select id, secret, pubkey, private, beat_at, heard_at from sites where id = ?", id); return ok({ ...x, origin: url.origin }); } return ok(s); }
+    case "GET site": { const s = await site(env, id); if (!s) return bad("That site is gone.", 404); if (sub === "connect") { const x = await one<Site>(env, "select id, name, secret, pubkey, private, beat_at, heard_at from sites where id = ?", id); return ok({ ...x, origin: url.origin, mine: (await own(env))?.id === id }); } return ok({ ...s, counts: (await own(env))?.id === id || (await heard(env, id, "web")) > 0 }); }
     case "POST site": {
       if (!id) { const o = siteFields(b); if (typeof o === "string") return bad(o); if (!o.name || !o.url) return bad("A name and an address are needed."); const n = `${slug(o.name)}-${token(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`; await run(env, "insert into sites (id, name, url, secret, pubkey, created_at) values (?, ?, ?, ?, ?, ?)", n, o.name, o.url, token(32), token(12), Date.now()); await patch(env, "sites", n, o); const s = await one<Site>(env, "select * from sites where id = ?", n); later(settings(env).then((x) => check(env, s!, x.tz))); await queue(env, n, "look"); return ok({ id: n }); }
       const s = await one<Site>(env, "select * from sites where id = ?", id); if (!s) return bad("That site is gone.", 404);
@@ -123,7 +124,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "POST issue": if (sub === "seen") { await seen(env, +id); return ok(); } if (sub === "explain") { try { return ok({ text: await explain(env, +id) }); } catch (e) { return bad(e instanceof Stop ? e.message : "Couldn't explain it just now."); } } await run(env, "update issues set state = ? where id = ?", b.open ? "open" : "fixed", +id); return ok();
     case "GET chat": {
       const l = (await all(env, "select c.*, a.type, a.say, a.state, a.result, a.data, a.target, a.id aid from chats c left join actions a on a.id = c.action_id order by c.id desc limit 60")).reverse(), ids = [...new Set(l.flatMap((c) => (c.files ? JSON.parse(c.files) : [])))].slice(0, 90) as string[], f = ids.length ? await all(env, `select id, name, type, size, by, at from files where id in (${ids.map(() => "?").join(",")})`, ...ids) : [];
-      return ok({ chat: l.map((c) => ({ id: c.id, role: c.role, text: c.text, at: c.at, free: c.free, steps: c.steps ? JSON.parse(c.steps) : [], files: (c.files ? JSON.parse(c.files) : []).map((x: string) => f.find((y) => y.id === x) ?? { id: x, name: "Deleted file", type: "", size: 0 }), card: c.aid ? clean({ ...c, id: c.aid }) : null })), hands: !!env.AGENT, ai: !!env.DEEPSEEK_API_KEY, live: env.AGENT ? await tell(env, "/state") : null, sites: await all(env, "select id, name, private, pic from sites order by name"), logins: await all(env, "select id, site_id, role from logins order by role") });
+      return ok({ chat: l.map((c) => ({ id: c.id, role: c.role, text: c.role === "me" ? c.text : plainly(c.text) || (c.text ? "I got stuck there. Ask me again." : ""), at: c.at, free: c.free, steps: c.steps ? JSON.parse(c.steps) : [], files: (c.files ? JSON.parse(c.files) : []).map((x: string) => f.find((y) => y.id === x) ?? { id: x, name: "Deleted file", type: "", size: 0 }), card: c.aid ? clean({ ...c, id: c.aid }) : null })), hands: !!env.AGENT, ai: !!env.DEEPSEEK_API_KEY, live: env.AGENT ? await tell(env, "/state") : null, sites: await all(env, "select id, name, private, pic from sites order by name"), logins: await all(env, "select id, site_id, role from logins order by role") });
     }
     case "POST chat": {
       if (id === "clear") { await run(env, "delete from chats"); return ok(); } const q = short(b.text, 4000), files = (Array.isArray(b.files) ? b.files : []).map(String).slice(0, 8); if (!q && !files.length) return bad("Type something first.");

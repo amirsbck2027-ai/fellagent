@@ -61,10 +61,12 @@ function LivePage() { const live = useNow(), d = useLoad("chat").d, [pick, set] 
 
 /** Fella looks after himself too. Only once signed in, so a client's private link is never part of a report. */
 function report(me?: { id: string; key: string } | null) { if (!me || document.getElementById("self")) return; const s = document.createElement("script"); s.id = "self"; s.src = "/fella.js"; Object.assign(s.dataset, { site: me.id, key: me.key, visits: "off" }); document.head.append(s); }
+/** Counts someone who opens the front page. Never the owner, and never a client's private page. */
+let counted = false; const count = () => { if (counted || known() || installed || navigator.webdriver || !/^\/(join)?$/.test(location.pathname)) return; counted = true; api("seen", { from: document.referrer, place: location.pathname }).catch(() => {}); };
 
 function App() {
   const path = usePath(), [me, set] = useState<any>(null), [off, setOff] = useState(false), [unread, setUnread] = useState(0), [wide, setWide] = useState(innerWidth >= 900);
-  const load = () => api("me").then((m) => { set(m); if (m.in) try { localStorage.setItem("mine", "1"); } catch {} report(m.self); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
+  const load = () => api("me").then((m) => { set(m); if (m.in) try { localStorage.setItem("mine", "1"); } catch {} if (m.in) report(m.self); else if (m.ready) count(); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
   useEffect(() => {
     if (/^\/(c|scan)(\/|$)/.test(location.pathname)) return; load(); const out = () => { forget(); load(); }, home = (e: Event) => { const n = (e as CustomEvent).detail.unread; setUnread(n); const nav = navigator as any; if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge()).catch(() => {}); }, size = () => setWide(innerWidth >= 900); addEventListener("signed-out", out); addEventListener("home", home); addEventListener("resize", size);
     if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.go) go(e.data.go); else if (e.data === "resubscribe") pushState().then((s) => { if (s !== "none" && s !== "blocked") pushOn().catch(() => {}); }); else dispatchEvent(new Event("fresh")); }); }
