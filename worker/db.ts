@@ -27,7 +27,7 @@ export type Site = {
   pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number; /** Taken down on purpose. */ off: number;
 };
 export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean; /** Telegram and the Share button. */ reach: boolean; /** Fixes mistakes on a copy before asking. */ heals: boolean; /** Learns jobs by watching the owner do them. */ learns: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: true, builds: 2, buildNight: false, nightWork: true, reach: true, heals: true, learns: false };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: true, builds: 2, buildNight: false, nightWork: true, reach: true, heals: false, learns: false };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,

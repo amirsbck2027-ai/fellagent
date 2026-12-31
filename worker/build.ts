@@ -21,14 +21,22 @@ export async function hub(env: Env, path: string, body?: unknown, method = body 
   try { r = await fetch(`${at(env, "https://api.github.com")}${path}`, { method, headers: { authorization: `Bearer ${env.SITES_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "fella", "x-github-api-version": "2022-11-28", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) }); } catch { throw new Hub(0, "GitHub didn't answer. Try again in a minute."); }
   const j: any = await r.json().catch(() => ({})); if (!r.ok) throw new Hub(r.status, r.status === 401 ? "GitHub didn't accept SITES_TOKEN." : r.status === 403 ? "SITES_TOKEN isn't allowed to do that." : r.status === 404 ? "GitHub can't find that. Check that SITES_TOKEN covers it." : `GitHub said: ${short(j.message, 140)}`); return j;
 }
+/** May this key write there? What GitHub calls "permissions" is about the person and not the key, so the key itself is tried:
+ *  a branch from a commit that can't exist. A key that may write hears that the commit is missing, any other is turned away first. Nothing is ever made.
+ *  An answer that fits neither counts as not checked, never as fine. */
+async function mayWrite(env: Env, repo: string): Promise<boolean> {
+  let r: Response; try { r = await fetch(`${at(env, "https://api.github.com")}/repos/${repo}/git/refs`, { method: "POST", headers: { authorization: `Bearer ${env.SITES_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "fella", "x-github-api-version": "2022-11-28", "content-type": "application/json" }, body: JSON.stringify({ ref: "refs/heads/fella-key-check", sha: "0".repeat(40) }), signal: AbortSignal.timeout(20000) }); } catch { throw new Hub(0, "GitHub didn't answer. Try again in a minute."); }
+  const m = String(((await r.json().catch(() => ({}))) as any).message ?? ""); if ([201, 409, 422].includes(r.status)) return true; if (r.status === 404 || (r.status === 403 && /not accessible|must have|archived|read-only/i.test(m))) return false; throw new Hub(r.status, "GitHub didn't say what that key may do. Nothing is saved yet. Try again in a few minutes.");
+}
 const NAME = /^[\w.-]{1,39}\/[\w.-]{1,100}$/;
 export const workshop = async (env: Env) => (await getMeta(env, "workshop")) ?? "";
 /** The workshop holds drafts and nothing else, so it can't be a repository that a live site comes from. */
 export async function setWorkshop(env: Env, v: unknown) {
   const w = String(v ?? "").trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$|\/$/g, ""); if (!w) { await setMeta(env, "workshop", ""); return {}; } if (!NAME.test(w)) throw new Error("Write it as name/repository."); if (await one(env, "select 1 from sites where lower(repo) = lower(?)", w)) throw new Error("A live site uses that one. The workshop needs its own.");
-  const r = await hub(env, `/repos/${w}`); if (r.private !== true) throw new Error("That repository is public. The workshop has to be private."); if (r.permissions && !r.permissions.push) throw new Error("SITES_TOKEN can read that, but it can't save there.");
+  const r = await hub(env, `/repos/${w}`); if (r.private !== true) throw new Error("That repository is public. The workshop has to be private."); if (!(await mayWrite(env, w))) throw new Error("SITES_TOKEN can read that, but it can't save there. It needs Contents, read and write.");
   // A key that also opens the owner's live sites is more than this needs.
-  for (const s of await all<{ repo: string; name: string }>(env, "select distinct repo, name from sites where repo <> '' limit 6")) { const x = await hub(env, `/repos/${s.repo}`).catch(() => null); if (x?.private || x?.permissions?.push) throw new Error(`SITES_TOKEN can also reach ${s.name}. Make one that covers the client sites only.`); }
+  const others = await all<{ repo: string; name: string }>(env, "select repo, min(name) name from sites where repo <> '' and id not in (select site_id from makes where site_id <> '') group by lower(repo) limit 18"); if (env.REPO && !others.some((x) => x.repo.toLowerCase() === env.REPO!.toLowerCase())) others.push({ repo: env.REPO, name: "Fella himself" });
+  for (const s of others) { const x = await hub(env, `/repos/${s.repo}`).catch((e) => { if (e instanceof Hub && e.status === 404) return null; throw e; }); if (x && (x.private || (await mayWrite(env, s.repo)))) throw new Error(`SITES_TOKEN can also reach ${s.name}. Make one that covers the client sites only.`); }
   await setMeta(env, "workshop", w); return {};
 }
 export async function links(env: Env) { return { task: !!(env.CLAUDE_TASK_URL && env.CLAUDE_TASK_TOKEN), key: !!env.SITES_TOKEN, workshop: await workshop(env), words: TASK }; }

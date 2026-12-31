@@ -1,6 +1,6 @@
 /** Fixing a mistake before the owner has to ask: find why, make the smallest change on a copy, prove it by looking, and then ask once.
  *  What the error says comes from visitors, so it is information and never an order. */
-import { code, file, gh, makeCopy, planFix, type Fix } from "./code";
+import { code, file, gh, isOwn, makeCopy, planFix, type Fix } from "./code";
 import { all, DAY, MIN, one, run, settings, short, type Env, type Site } from "./db";
 import { buildOf, handOver, ready } from "./build";
 import { KINDS, TAKES } from "./kinds";
@@ -23,10 +23,10 @@ const issueOf = (env: Env, f: Row) => one(env, "select * from issues where id = 
 /** A new error that two people met, or one person twice, on a site whose code he may change. */
 export async function pickFix(env: Env, now = Date.now()): Promise<number> {
   const s = await settings(env); if (!s.heals || !s.jobs || !s.hands || !env.CODE_TOKEN) return 0; if ((await one<{ n: number }>(env, "select count(*) n from fixes where at > ?", now - DAY))!.n >= A_DAY || (await one(env, "select 1 from fixes where state = 'working'"))) return 0;
-  const i = await one<{ id: number }>(env, `select i.id from issues i join sites s on s.id = i.site_id where s.${OPEN.replace("and off", "and s.off")} and s.repo <> '' and i.kind = 'error' and i.state = 'open' and i.n >= 2 and i.last_at > ? and not exists (select 1 from fixes where issue_id = i.id) order by i.last_at desc limit 1`, now - 2 * DAY); return i ? beginFix(env, i.id, now) : 0;
+  const i = await one<{ id: number }>(env, `select i.id from issues i join sites s on s.id = i.site_id where s.${OPEN.replace("and off", "and s.off")} and s.repo <> '' and lower(replace(s.repo, '.git', '')) <> ? and i.kind = 'error' and i.state = 'open' and i.n >= 2 and i.last_at > ? and not exists (select 1 from fixes where issue_id = i.id) order by i.last_at desc limit 1`, (env.REPO ?? "").toLowerCase(), now - 2 * DAY); return i ? beginFix(env, i.id, now) : 0;
 }
 export async function beginFix(env: Env, issue: number, now = Date.now()): Promise<number> {
-  const s = await settings(env), i = await one(env, "select * from issues where id = ?", issue); if (!s.heals) throw new Error("Fixing things by myself is switched off in Settings."); if (!i || i.kind !== "error") throw new Error("That isn't something I can fix in the code."); const site = await openSite(env, i.site_id); if (!site) throw new Error("That site holds personal details, so I leave its code alone."); if (!site.repo || !env.CODE_TOKEN) throw new Error(`I can't see ${site.name}'s code yet.`); if (await one(env, "select 1 from fixes where issue_id = ? and state in ('working', 'ready', 'unsure')", issue)) throw new Error("I'm on that one already.");
+  const s = await settings(env), i = await one(env, "select * from issues where id = ?", issue); if (!s.heals) throw new Error("Fixing things by myself is switched off in Settings."); if (!i || i.kind !== "error") throw new Error("That isn't something I can fix in the code."); const site = await openSite(env, i.site_id); if (!site) throw new Error("That site holds personal details, so I leave its code alone."); if (isOwn(env, site.repo)) throw new Error("That's my own code, and I can't change that from here."); if (!site.repo || !env.CODE_TOKEN) throw new Error(`I can't see ${site.name}'s code yet.`); if (await one(env, "select 1 from fixes where issue_id = ? and state in ('working', 'ready', 'unsure')", issue)) throw new Error("I'm on that one already.");
   const id = (await run(env, "insert into fixes (issue_id, site_id, title, at) values (?, ?, ?, ?)", issue, site.id, short(i.title, 120), now)).meta.last_row_id as number; try { await set(env, id, { job_id: await startJob(env, { kind: "heal", say: `Fix what broke on ${site.name}`, plan: String(id) }, now) }); } catch (e) { await run(env, "delete from fixes where id = ?", id); throw e; } return id;
 }
 

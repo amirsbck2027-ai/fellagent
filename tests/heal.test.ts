@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../worker/db", async (real) => { const m: any = await real(); return { ...m, prepare: async (env: any) => { await (env.made ??= m.build(env)); } }; });
 import { beginFix, named, pickFix, watchFixes } from "../worker/heal";
+import { gh, makeCopy, makeFix, planFix, putLive } from "../worker/code";
 import { TAKES } from "../worker/kinds";
 import { jobTick, type Hands } from "../worker/jobs";
 import { Web } from "../worker/web";
@@ -35,6 +36,13 @@ describe("picking", () => {
   it("only an error met twice, on a site whose code he has, three a day and one at a time", async () => { issue({ n: 1 }); issue({ kind: "slow" }); expect(await pickFix(w.env, now)).toBe(0); issue(); expect(await pickFix(w.env, now)).toBe(1); issue(); expect(await pickFix(w.env, now)).toBe(0); w.db.prepare("update fixes set state = 'no'").run(); expect(await pickFix(w.env, now)).toBe(2); w.db.prepare("update fixes set state = 'no'").run(); issue(); expect(await pickFix(w.env, now)).toBe(3); w.db.prepare("update fixes set state = 'no'").run(); issue(); expect(await pickFix(w.env, now)).toBe(0); });
   it("never on a site with personal details, and not when it's switched off", async () => { const i = issue(); await w.api(`site/${site.id}`, { private: true }); expect(await pickFix(w.env, now)).toBe(0); expect((await w.api(`issue/${i}/heal`, {})).error).toMatch(/personal details/); await w.api(`site/${site.id}`, { private: false }); await w.api("settings", { heals: false }); expect(await pickFix(w.env, now)).toBe(0); expect(seen).toEqual([]); });
   it("a site that became private in the middle is left at once", async () => { await beginFix(w.env, issue(), now); await w.api(`site/${site.id}`, { private: true }); await run(3); expect(fix().state).toBe("lost"); expect(seen).toEqual([]); expect([...hub.refs.keys()]).toEqual(["main"]); });
+});
+describe("his own code", () => {
+  it("is never picked, copied, changed or put live, however it's written", async () => {
+    w.env.REPO = "me/shop"; const i = issue(), s = () => w.row("select * from sites where id = ?", site.id), f: any = { site: site.id, repo: "me/shop", base: "main", head: "c0", title: "x", edits: [{ path: "worker/locked/auth.ts", text: "", lines: [] }] }, own = /my own code/; for (const name of ["me/shop", "Me/Shop", "me/shop.git"]) { w.db.prepare("update sites set repo = ?").run(name); f.repo = name; expect(await pickFix(w.env, now)).toBe(0); await expect(beginFix(w.env, i, now)).rejects.toThrow(own); await expect(planFix(w.env, s(), { edits: [{ path: "a", find: "b", put: "c" }] })).rejects.toThrow(own); await expect(makeCopy(w.env, f, "fella/x")).rejects.toThrow(own); await expect(makeFix(w.env, f, 1)).rejects.toThrow(own); await expect(putLive(w.env, site.id, 1, name, "c0")).rejects.toThrow(own); }
+    for (const [p, m] of [["/repos/ME/shop/git/refs/heads/main", "PATCH"], ["/repos/me%2Fshop/pulls", "POST"], ["/repos/me/shop/git/refs/heads/x", "DELETE"]]) await expect(gh(w.env, p, {}, m)).rejects.toThrow(own); expect(seen).toEqual([]); expect([...hub.refs]).toEqual([["main", "c0"]]); expect(hub.trees.size).toBe(1);
+  });
+  it("an old name that leads there is refused too, and a fix from before can't go live", async () => { await beginFix(w.env, issue(), now); await run(3); const sha = fix().sha; w.env.REPO = "me/shop"; expect((await w.api("fix/1/live", { sha })).error ?? (await w.api("fix/1")).fix.state).toBeTruthy(); expect(hub.refs.get("main")).toBe("c0"); w.env.REPO = "me/new"; w.net.set("https://api.github.com", () => Response.json({ default_branch: "main", full_name: "Me/New" })); await expect(planFix(w.env, w.row("select * from sites where id = ?", site.id), { edits: [{ path: "a", find: "b", put: "c" }] })).rejects.toThrow(/my own code/); });
 });
 describe("a fix", () => {
   it("is made on a copy, tried three times on both, and goes live as exactly that version", async () => {
