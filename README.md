@@ -102,6 +102,12 @@ A free UptimeRobot monitor is the faster second one. Its address is under **How 
 
 `worker/heal.ts`. A new error that was met twice, on a site whose code Fella can change, is looked into without being asked: at most three a day, one at a time. He finds the cause, makes the smallest change on a branch called `fella/fix-…` (three files, 60 lines, no packages, no new addresses), and opens the live page and Vercel's copy three times each, the same way. Only then does he ask. A yes moves the live branch to exactly the commit that was shown; if the code has moved since, he tries again first. For a week he watches whether the error comes back. After two failed tries he offers one build with Claude Code, through `handOver` in `worker/build.ts`, and tries what comes back the same way. Sites with personal details are never touched.
 
+## Learning by watching
+
+When you take control of a page on one of your sites, Fella notes which boxes and buttons you use: their labels, never what you type. Two quiet minutes later it becomes a job he can do for you, and he shows every step and value before he starts. At night he looks for a shorter way, by looking only. The first time that way fails he goes back to the one before. If a box was renamed, or two look the same, he stops before the button and asks.
+
+He never learns on sites with personal details, on sign-in and payment pages, or from boxes about people. If one of those turns up, the whole visit is forgotten. See, change or wipe it all under Settings, Things he's picked up.
+
 ## Working on it
 
 ```sh

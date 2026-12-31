@@ -15,7 +15,7 @@ export type Part = { id: number; job_id: number; who: string; does: string; owns
 export type NewPart = { who?: string; does: string; owns?: string; /** Which of the parts before it, counted from 0, must have ended first. */ needs?: number[]; notes?: string };
 /** What a part may use. There is no other way to the AI from here. */
 export type Tools = { ask(rules: string, text: string, max: number): Promise<any>; stopped(): Promise<boolean>; now: number; /** His browser, and somewhere to keep a picture. Missing when it is switched off. */ web?: Hands };
-export type Hands = { left(): Promise<number>; attempt: Web["attempt"]; keep(jpg: string): Promise<string>; peekAt?: unknown };
+export type Hands = { left(): Promise<number>; attempt: Web["attempt"]; keep(jpg: string): Promise<string>; sees: Web["sees"] };
 export type Kind = { name: string; /** The owner can't pick it from the list. */ hidden?: boolean; /** Waits for the cheap hours when the owner wants that. */ heavy?: boolean; /** Parts at the same time, three at most. */ side?: number; parts(env: Env, j: Job): Promise<NewPart[]>; run(env: Env, j: Job, p: Part, t: Tools): Promise<{ notes?: string; out?: unknown; /** More parts, found while working. */ more?: NewPart[] }>; end(env: Env, j: Job, parts: Part[]): Promise<{ say: string; url?: string; yours?: boolean; quiet?: boolean }> };
 KINDS.links = LINKS; KINDS.spelling = SPELLING;
 export { KINDS };

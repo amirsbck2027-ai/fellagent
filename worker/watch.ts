@@ -5,6 +5,7 @@ import { makerMinute } from "./maker";
 import { jobTick, oldJobs } from "./jobs";
 import { oldBot } from "./bot";
 import { pickFix, watchFixes } from "./heal";
+import { betterAtNight, endWatch } from "./ways";
 import { oldDrops } from "./drops";
 import { oldLedger } from "./locked/purse";
 import { own, runs } from "./own";
@@ -151,6 +152,7 @@ export async function minute(env: Env, now = Date.now()) {
   if (t.hour === 4 && t.minute === 20) await safe("visits", () => forgetVisits(env, s.tz, now));
   // These two can take most of a minute, so everything else goes first.
   if (s.heals && m % 4 === 1) { await safe("fixes", () => watchFixes(env, now)); await safe("pick", () => pickFix(env, now)); }
+  if (s.learns) { await safe("learn", () => endWatch(env, now)); if (m % 10 === 5) await safe("better", () => betterAtNight(env, now)); }
   await Promise.all([safe("calls", () => chasing(env, now)), env.AGENT && s.hands ? safe("pictures", () => pictures(env, now)) : null, s.jobs ? safe("jobs", () => (env.AGENT ? tell(env, "/jobs", { now }) : jobTick(env, now))) : null]);
   if (t.hour === 4 && t.minute === 0) await safe("prune", () => prune(env, now, s.tz));
 }

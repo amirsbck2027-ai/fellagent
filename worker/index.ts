@@ -23,6 +23,7 @@ import { report } from "./report";
 import { answerCard, needYes, settle } from "./locked/cards";
 import { saveSettings } from "./locked/settings";
 import { up } from "./up";
+import { sentInstead, wayPost, waysView, wayView } from "./ways";
 import { beginFix, fixCard, fixLive, fixPost, fixView } from "./heal";
 import { botApi, botCode, botView, connect, disconnect } from "./bot";
 import { asSource, binDrop, drop, dropApi, dropKeyAt, drops, endDropKey, newDropKey, setDrop } from "./drops";
@@ -135,6 +136,9 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET brain": { const s = await settings(env), now = Date.now(), p = await purse(env, now); return ok({ now, code: (await one<{ n: number }>(env, "select count(*) n from checks where at >= ?", dayStart(now, s.tz)))!.n, ai: { used: p.used, cap: p.cap, on: !!env.DEEPSEEK_API_KEY }, builds: { ...(await buildsToday(env, now)), on: !!(env.CLAUDE_TASK_URL && env.CLAUDE_TASK_TOKEN && env.SITES_TOKEN && (await getMeta(env, "workshop"))) }, waiting: (await one<{ n: number }>(env, "select count(*) n from jobs where state = 'waiting'"))!.n, settings: { cap: s.cap, builds: s.builds, buildNight: s.buildNight, nightWork: s.nightWork, jobs: s.jobs } }); }
     case "GET reach": return ok({ on: (await settings(env)).reach, bot: await botView(env), key: await dropKeyAt(env), address: `${url.origin}/api/drop` });
     case "POST reach": try { if (!(await settings(env)).reach) return bad("Switch it on first."); if (id === "bot") return ok(await connect(env, b.key)); if (id === "code") return ok(await botCode(env)); if (id === "off") { await disconnect(env); return ok(); } if (id === "key") return ok({ key: await newDropKey(env) }); if (id === "endkey") { await endDropKey(env); return ok(); } return bad("Nothing here."); } catch (e) { return bad((e as Error).message); }
+    case "GET ways": return ok(await waysView(env));
+    case "GET way": { const w = await wayView(env, +id); return w ? ok({ way: w }) : bad("I've forgotten that one.", 404); }
+    case "POST way": try { return ok(await wayPost(env, +id || 0, id === "forgetall" ? id : sub, b)); } catch (e) { return bad((e as Error).message); }
     case "GET drops": return ok({ drops: await drops(env) });
     case "GET drop": { const d = await drop(env, +id); return d ? ok({ drop: d, maker: (await settings(env)).maker }) : bad("That's gone.", 404); }
     case "POST drop": { const d = await drop(env, +id); if (!d) return bad("That's gone.", 404); if (sub === "delete") { await binDrop(env, +id); return ok(); } if (sub === "draft") { if (d.closed) return bad("That site holds personal details, so I leave it alone."); if (!(await settings(env)).maker) return bad("The website maker is off."); try { const r = await makerPost(env, "", "", await asSource(env, d)); await setDrop(env, +id, "used"); return ok(r); } catch (e) { return bad((e as Error).message); } } await setDrop(env, +id, String(b.state)); return ok(); }
@@ -147,8 +151,8 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
       const s = await one<Site>(env, "select * from sites where id = ?", id); if (!s) return bad("That site is gone.", 404);
       if (sub === "add") { try { const f = await addWeb(env, s, url.origin), card = await needYes(env, { type: "code", target: s.id, say: f.title, data: f }); await run(env, "insert into chats (role, text, at, free, action_id) values ('fella', ?, ?, 1, ?)", `I've written the line into ${s.name}'s page. Say yes and I'll put it on a separate copy first.`, Date.now(), card); return ok({ card }); } catch (e) { return bad(short((e as Error).message, 240)); } }
       if (sub === "check") return ok(await check(env, s, (await settings(env)).tz)); if (sub === "rotate") { await run(env, "update sites set secret = ?, pubkey = ? where id = ?", token(32), token(12), id); return ok(); }
-      if (sub === "delete") { await env.DB.batch(["checks", "days", "events", "issues", "looks", "shots", "seen", "visits", "requests", "forms"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(id)).concat(dropLogins(env, id), env.DB.prepare("delete from sites where id = ?").bind(id))); return ok(); }
-      const o = siteFields(b); if (typeof o === "string") return bad(o); if (o.url && o.url !== s.url) Object.assign(o, { facts_at: 0, last_at: 0 }); await patch(env, "sites", id, o); return ok();
+      if (sub === "delete") { await env.DB.batch(["checks", "days", "events", "issues", "looks", "shots", "seen", "visits", "requests", "forms", "ways", "fixes"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(id)).concat(dropLogins(env, id), env.DB.prepare("delete from sites where id = ?").bind(id))); return ok(); }
+      const o = siteFields(b); if (typeof o === "string") return bad(o); if (o.url && o.url !== s.url) Object.assign(o, { facts_at: 0, last_at: 0 }); await patch(env, "sites", id, o); if ("private" in o && o.private) await run(env, "delete from ways where site_id = ?", id); return ok();
     }
     case "GET events": { const k = url.searchParams.get("kind"), before = Number(url.searchParams.get("before")) || Date.now() + DAY, l = await all(env, `select id, site_id, kind, title, body, who, n, at, issue_id, read from events where at < ?${k === "message" ? " and kind in ('message', 'urgent', 'request')" : ""} order by at desc limit 40`, before); return ok({ events: l.map((e) => ({ ...e, body: short(e.body, 160) })) }); }
     case "GET event": { const e = await one(env, "select e.*, s.name site, s.private, s.link site_link from events e left join sites s on s.id = e.site_id where e.id = ?", +id); if (!e) return bad("That message is gone.", 404); if (!e.read) await run(env, "update events set read = 1 where id = ?", +id); return ok({ event: e }); }
@@ -185,7 +189,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET forms": return ok(await formList(env));
     case "POST forms": { const s = "on" in b ? await saveSettings(env, { forms: !!b.on }) : await settings(env); if (b.on || b.now) { if (!s.forms) return bad("Turn the test on first."); await plan(env, Date.now(), true); } return ok(await formList(env)); }
     case "GET leads": return ok({ leads: await leads(env) });
-    case "POST lead": if (sub === "delete") { await run(env, "delete from leads where id = ?", id); return ok(); } try { return ok({ id: await setLead(env, id, b) }); } catch (e) { return bad((e as Error).message); }
+    case "POST lead": if (sub === "delete") { await run(env, "delete from leads where id = ?", id); return ok(); } try { if (id && b.sent && typeof b.text === "string") { const x = (await leads(env)).find((l) => l.id === id); if (x) await sentInstead(env, x.say, b.text); } return ok({ id: await setLead(env, id, b) }); } catch (e) { return bad((e as Error).message); }
     case "GET money": return ok(await money(env));
     case "GET qr": return preview(env, Math.round(Number(id)));
     case "POST invoice": try { return ok(await makeBill(env, id, b, url.origin)); } catch (e) { return bad((e as Error).message); }

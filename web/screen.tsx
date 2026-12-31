@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ChevronLeft, EyeOff, Hand, Minus, Moon, MousePointer2, Pause, Eye, Keyboard, LayoutGrid, Lock, Monitor, Plus, RotateCw, Smartphone, Square, X, Globe } from "lucide-preact";
-import { back, Fav, go, link, shotSrc, sure, useLoad } from "./kit";
+import { back, Fav, go, link, shotSrc, sure, toast, useLoad } from "./kit";
 import { Fella, type Feel } from "./fella";
 import { CallButton, TalkBar } from "./talk";
 import { useCall } from "./oncall";
@@ -40,6 +40,11 @@ export function Win({ tab, pointing, done, deal }: { tab: Tab; pointing?: boolea
   return <div class={`xpg ${out ? "out" : ""} ${tab.wide ? "w" : ""}`}><div class="xsc" ref={box}><Glass key={tab.id} live={live} tab={tab} point={pointing ? done : undefined}><Marks live={live} tab={tab} deal={deal} /></Glass></div>
     {pointing ? <span class="xchip blue">Tap what you mean</span> : out ? <span class="xchip"><Moon size={16} />{seen ? `Last seen ${new Date(seen).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Asleep until my time is back"}</span> : tab.asleep ? <button class="xwk" aria-label="Wake the page" onClick={() => send({ t: "show", tab: tab.id })}><span class="xchip"><Pause size={16} />Paused, using nothing</span></button> : null}</div>;
 }
+/** He says once that he watches, with a way to say no. After that it's a small open eye. */
+function Watching({ live, tab }: { live: Live; tab: Tab }) {
+  const [knew] = useState(() => { try { return localStorage.getItem("learns") === "1"; } catch { return true; } }), on = live.learn === tab.id; useEffect(() => { if (on) try { localStorage.setItem("learns", "1"); } catch {} }, [on]); if (!on) return null;
+  const no = () => { live.unlearn(); toast("Okay, not this time"); }; return knew ? <button class="eye1" aria-label="Fella is learning from this. Don't" onClick={no}><Eye size={17} />Learning</button> : <div class="lrn1" role="status"><span>Watching how you do this, so I can next time. I don't keep what you type.</span><button onClick={no}>Don't</button></div>;
+}
 /** The whole thing: the page, what he's doing, talking to him, and one button to take over. */
 export function LiveView({ add, side }: { add: () => void; side?: boolean }) {
   const live = useNow(), { now, send } = live, tab = now.tabs.find((t) => t.id === now.on) ?? now.tabs[0], [me, setMe] = useState(false), [all, setAll] = useState(false), [keys, setKeys] = useState(false), pad = useRef<HTMLInputElement>(null), [pointing, setPointing] = useState(false), woke = useRef(0), call = useCall(), chat = useLoad("chat").d?.chat, [big, setBig] = useState(innerWidth >= 900), deal = call ? call.deal : now.busy ? null : chat?.at(-1)?.card; useAsk(side || me || big ? tab : undefined, send); useWatch(live, tab ? 2 : 0);
@@ -55,6 +60,7 @@ export function LiveView({ add, side }: { add: () => void; side?: boolean }) {
     {all ? <div class="tabg">{now.tabs.map((t: any, i) => <div key={t.id} class={t.id === now.on ? "on" : ""} ><button onClick={() => { send({ t: "show", tab: t.id }); setAll(false); }}>{t.pic ? <img src={shotSrc(t.pic)} alt="" /> : <Globe size={26} />}</button><p><Fav id={t.pic} name={t.name} size={22} /><span>{t.name}{t.as && <small>{t.as}</small>}</span><button aria-label={`Close ${t.name}`} onClick={() => send({ t: "close", tab: t.id })}><X size={15} /></button></p></div>)}<button class="more1" onClick={add}><Plus size={24} />Open a site</button></div> : <>
       {(!phone || me) && <div class="addr">{me && <button class="sb" aria-label="Back" onClick={() => act({ do: "back" })}><ChevronLeft size={20} /></button>}<span class="ur"><Lock size={13} />{tab.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</span><button class="sb" aria-label="Reload" onClick={() => act({ do: "reload" })}><RotateCw size={17} /></button><button class="sb" aria-label={tab.wide ? "Phone size" : "Laptop size"} onClick={() => act({ do: "wide" })}>{tab.wide ? <Smartphone size={18} /> : <Monitor size={18} />}</button></div>}
       {phone && !me ? <Win key={tab.id} tab={tab} pointing={pointing} done={aimed} deal={deal} /> : <div class="hold"><Glass key={tab.id} live={live} tab={tab} touch={me} me={me} point={pointing && !me ? aimed : undefined}><Marks live={live} tab={tab} deal={deal} /></Glass>{pointing ? <span class="xchip blue">Click what you mean</span> : wake}{me && <span class="you"><Hand size={15} />You're in control</span>}</div>}
+      {me && <Watching live={live} tab={tab} />}
       {me && keys && <form class="pad" onSubmit={(e) => { e.preventDefault(); act({ do: "key", key: "Enter" }); }}><input ref={pad} aria-label="Type into the page" placeholder="Tap a box, then type here" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck={false} onInput={(e) => { const v = e.currentTarget.value; if (v) { act({ do: "type", text: v }); e.currentTarget.value = ""; } }} onKeyDown={(e) => { if (e.key === "Backspace") { e.preventDefault(); act({ do: "key", key: "Backspace" }); } else if (e.key === "Tab") { e.preventDefault(); act({ do: "key", key: "Tab" }); } }} /><button type="submit" class="btn sm">Enter</button></form>}
       {(!phone || me) && <footer>{tab.hidden ? <p class="priv"><EyeOff size={15} />Only you can see this page. The AI can't.</p> : null}
         {!me && now.busy && side ? <div class="now1"><Fella size={62} live feel={mood(now)} /><Trail now={now} max={4} /></div> : <p class="small left1">{me ? "Tap, scroll and type as you would." : mins(now.left)}</p>}

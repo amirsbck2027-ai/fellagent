@@ -194,3 +194,10 @@ a.xmk { display: block; text-decoration: none; }
 
 /* A fix, line by line */
 .diff1 { margin: 14px 0; } .diff1 b { font: 600 14px/20px var(--f); overflow-wrap: anywhere; } .diff1 .code { max-height: 320px; overflow: auto; } .diff1 .add { color: var(--okd); } .diff1 .cut { color: var(--err); }
+
+/* What he learned by watching */
+.agrow { display: flex; align-items: flex-end; gap: 10px; height: 184px; margin: 4px 0 16px; } .agrow > div { flex: 1; text-align: center; font: 600 15px/20px var(--f); } .agrow i { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; } .agrow u { display: block; height: 8px; border-radius: 4px; background: var(--fill2, var(--fill)); } .agrow .on u { background: var(--skyi, #2f7fe0); } .agrow small { display: block; font: 400 13px/17px var(--f); color: var(--mu); }
+.lrn1 { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 10px 10px 20px; border-radius: 29px; background: var(--fill); font-size: 16px; line-height: 21px; } .lrn1 span { flex: 1; } .lrn1 button { min-height: 44px; padding: 0 18px; border-radius: 22px; background: var(--bg); color: var(--fg); font: 600 16px/20px var(--f); } .eye1 { display: inline-flex; align-items: center; gap: 7px; align-self: center; min-height: 44px; padding: 0 14px; color: var(--mu); font: 600 14px/18px var(--f); }
+@media (prefers-reduced-motion: no-preference) { .agrow .on u { animation: agr .5s cubic-bezier(.3, 1.5, .5, 1) both; animation-delay: calc(var(--k) * 60ms); } @keyframes agr { from { transform: scaleX(.2); } } }
+button.bub { text-align: left; font: inherit; font-size: 18px; line-height: 26px; }
+.lmsg { margin-top: 22px; } .lmsg > .btn { margin-top: 14px; } .lmsg > .bub { margin-top: 0; }
