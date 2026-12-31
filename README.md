@@ -61,7 +61,7 @@ Hearing and speaking use Cloudflare's free daily AI allowance, not DeepSeek. The
 
 Fella rings from his own Telegram account, which is free. Connect it in **Settings > Alerts > I call you**: the two keys come from [my.telegram.org](https://my.telegram.org/apps), signed in with that account's number. Everything typed there is encrypted with a key made from `OWNER_KEY`. He rings five minutes after a site goes down if nobody has opened the alert, three times at most for one problem and ten times a day in all. Telegram only rings: its calls can't carry his voice from here, so he also sends a link that opens a talking call in the app. If the app is already open, he rings there first.
 
-The Telegram app keys are kept after the account is disconnected, so another account can be connected without them. Telegram sends the sign-in code inside Telegram, not by SMS. Scanning a picture with the account's phone works without a code. Keep them out of the code: anyone holding them can act as this app.
+The Telegram app keys are kept after the account is disconnected, so another account can be connected without them. Telegram often says it sent a sign-in code to an app like this and never delivers it, so the way in is a picture: open `/scan` on any second screen, type the short code from the app, and scan it with the account that rings. The code lasts 20 minutes, and any other account that scans is signed out at once. Keep them out of the code: anyone holding them can act as this app.
 
 ## Clients
 

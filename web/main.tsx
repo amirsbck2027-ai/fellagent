@@ -24,7 +24,7 @@ import { Forms, TaskNew, Tasks } from "./tasks";
 import { ClientEdit, ClientPage, Clients, Invoice } from "./clients";
 import { CallHost } from "./call";
 import { FarSetup } from "./far";
-import { AlertsPage, CallSetup, PaySetup, SettingsPage } from "./settings";
+import { AlertsPage, CallSetup, PaySetup, ScanPage, SettingsPage } from "./settings";
 
 function Welcome({ me, done }: { me: { ready: boolean; passkeys: number }; done: () => void }) {
   const first = ios && !installed, [step, set] = useState<"add" | "in" | "key">(first ? "add" : me.passkeys && canPasskey ? "in" : "key"), [key, setKey] = useState(""), [err, setErr] = useState(""), sky = hour();
@@ -53,12 +53,13 @@ function App() {
   const path = usePath(), [me, set] = useState<any>(null), [off, setOff] = useState(false), [unread, setUnread] = useState(0), [wide, setWide] = useState(innerWidth >= 900);
   const load = () => api("me").then((m) => { set(m); report(m.self); setOff(false); }).catch(() => { let had = false; try { had = !!localStorage.getItem("home"); } catch {} if (had) set({ in: true }); else setOff(true); });
   useEffect(() => {
-    if (location.pathname.startsWith("/c/")) return; load(); const out = () => { forget(); load(); }, home = (e: Event) => { const n = (e as CustomEvent).detail.unread; setUnread(n); const nav = navigator as any; if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge()).catch(() => {}); }, size = () => setWide(innerWidth >= 900); addEventListener("signed-out", out); addEventListener("home", home); addEventListener("resize", size);
+    if (/^\/(c|scan)(\/|$)/.test(location.pathname)) return; load(); const out = () => { forget(); load(); }, home = (e: Event) => { const n = (e as CustomEvent).detail.unread; setUnread(n); const nav = navigator as any; if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge()).catch(() => {}); }, size = () => setWide(innerWidth >= 900); addEventListener("signed-out", out); addEventListener("home", home); addEventListener("resize", size);
     if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.go) go(e.data.go); else if (e.data === "resubscribe") pushState().then((s) => { if (s !== "none" && s !== "blocked") pushOn().catch(() => {}); }); else dispatchEvent(new Event("fresh")); }); }
     const reg = () => { if (!document.hidden) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); }; document.addEventListener("visibilitychange", reg);
     return () => { removeEventListener("signed-out", out); removeEventListener("home", home); removeEventListener("resize", size); document.removeEventListener("visibilitychange", reg); };
   }, []);
   const ask = path.startsWith("/c/"), live = useLive(!!me?.in, () => dispatchEvent(new Event("fresh")));
+  if (path.split("/")[1] === "scan") return <><ScanPage code={path.split("/")[2] ?? ""} /><Toasts /></>;
   if (ask) return <><ClientAsk token={path.split("/")[2] ?? ""} /><Toasts /></>; if (off) return <Gone retry={load} />;
   if (!me) return null; if (!me.in) return <Welcome me={me} done={() => { set({ ...me, in: true }); load(); }} />;
   const [a, id, sub] = path.split("/").filter(Boolean), page =

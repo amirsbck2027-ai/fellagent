@@ -85,6 +85,10 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
   }
   if (m !== "GET" && (req.headers.get("origin") !== url.origin || !req.headers.get("content-type")?.startsWith("application/json"))) return bad("Open this from the app.", 403);
   const b: any = m === "GET" ? {} : await req.json().catch(() => ({})), me = await signedIn(req, env);
+  if (a === "scan" && m === "POST") { // The sign-in picture on a borrowed screen. The code runs out, and only the account the owner named is accepted.
+    const ip = req.headers.get("cf-connecting-ip") ?? "x"; if (env.LIMIT_IN && !(await env.LIMIT_IN.limit({ key: `scan ${ip}` })).success) return bad("Too many tries. Wait a minute.", 429); if (!env.AGENT || !/^[A-Za-z2-9]{6}$/.test(id ?? "")) return bad("That code isn't right.", 404);
+    const r = await tell(env, "/tele", { do: "scan", code: id, start: !!b.start }); if (r.scan === "gone") { if (env.LIMIT_LOGIN && !(await env.LIMIT_LOGIN.limit({ key: `scan ${ip}` })).success) return bad("Too many tries. Wait a minute.", 429); return bad("That code has run out. Fella shows a new one on your phone.", 404); } return ok(r);
+  }
   if (a === "me") return ok({ ...(me ? { self: await own(env).then((s) => (s ? { id: s.id, key: s.pubkey } : null)) } : {}), in: !!me, ready: keyReady(env), passkeys: (await one<{ n: number }>(env, "select count(*) n from passkeys"))!.n });
   if (a === "login" || (a === "passkey" && !me)) {
     if (env.LIMIT_LOGIN && !(await env.LIMIT_LOGIN.limit({ key: req.headers.get("cf-connecting-ip") ?? "x" })).success) return bad("Too many tries. Wait a minute.", 429);
@@ -144,7 +148,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET qr": return preview(env, Math.round(Number(id)));
     case "POST invoice": try { return ok(await makeBill(env, id, b, url.origin)); } catch (e) { return bad((e as Error).message); }
     case "POST bill": await paid(env, +id, !!b.paid); return ok();
-    case "POST tele": if (!env.AGENT) return bad("Not here."); if (id === "ring") { const n = await phoneOwner(env, "test", "This is a test call from Fella. Nothing is wrong."); return n === "limit" ? bad("I've just called, or I've reached today's ten calls. Try again later.") : ok({ how: n }); } return ok(await tell(env, "/tele", { ...b, do: ["begin", "code", "off", "scan", "unscan"].includes(id) ? id : "" }));
+    case "POST tele": if (!env.AGENT) return bad("Not here."); if (id === "ring") { const n = await phoneOwner(env, "test", "This is a test call from Fella. Nothing is wrong."); return n === "limit" ? bad("I've just called, or I've reached today's ten calls. Try again later.") : ok({ how: n }); } return ok(await tell(env, "/tele", { ...b, do: ["begin", "code", "link", "off", "scan", "unscan"].includes(id) ? id : "" }));
     case "POST owner": { const x = await owner(env); if ("name" in b) x.name = short(b.name, 60); for (const k of ["paynow", "ring"] as const) if (k in b) { const n = b[k] ? intl(b[k]) : ""; if (b[k] && !n) return bad("That number doesn't look right."); if (k === "paynow" && n && !/^65[3689]\d{7}$/.test(n)) return bad("PayNow needs a Singapore mobile number."); x[k] = n; } await setMeta(env, "me", JSON.stringify(x)); return ok({ me: x }); }
     case "GET routines": return ok({ routines: (await all(env, "select * from routines order by hour")).map((r) => ({ ...r, path: r.path ? JSON.parse(r.path) : [] })) });
     case "POST routine": { if (sub === "delete") { await run(env, "delete from routines where id = ?", +id); return ok(); } if (id) { await run(env, "update routines set active = ? where id = ?", b.active ? 1 : 0, +id); return ok(); } const t = short(b.say, 400); if (!t) return bad("Say what I should do."); await run(env, "insert into routines (say, hour, days) values (?, ?, ?)", t, Math.min(23, Math.max(0, Math.round(+b.hour) || 0)), String(b.days ?? "").replace(/[^0-6]/g, "")); return ok(); }

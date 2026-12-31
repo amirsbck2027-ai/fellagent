@@ -46,12 +46,12 @@ export async function begin(id: number, hash: string, phone: string, w: Where): 
 export async function again(a: Account, w: Where): Promise<{ account: Account; sent: Sent }> { const { v, session } = await using(a, w, (c) => resendCode(c as any, { phone: a.phone, phoneCodeHash: a.code! })); return { account: { ...a, session, code: v.phoneCodeHash }, sent: sent(v) }; }
 /** Signing in without a code: a phone that already has the account scans a picture, like Telegram on a computer. `code` is called again whenever the picture changes. */
 export async function scan(id: number, hash: string, w: Where, code: (url: string) => void, stop: AbortSignal): Promise<{ account: Account; needs?: "password" }> {
-  let needs: "password" | undefined, phone = ""; const { session } = await using({ id, hash, session: "" }, w, async (c) => { try { const u = await signInQr(c as any, { onUrlUpdated: code, abortSignal: stop }); phone = u.phoneNumber ? `+${u.phoneNumber}` : ""; } catch (e) { if (!/SESSION_PASSWORD_NEEDED/.test(String((e as any).text ?? e))) throw e; needs = "password"; } }, 180000);
+  let needs: "password" | undefined, phone = ""; const { session } = await using({ id, hash, session: "" }, w, async (c) => { try { const u = await signInQr(c as any, { onUrlUpdated: code, abortSignal: stop }); phone = u.phoneNumber ? `+${u.phoneNumber}` : ""; } catch (e) { if (!/SESSION_PASSWORD_NEEDED/.test(String((e as any).text ?? e))) throw e; needs = "password"; } }, 600000);
   return { account: { id, hash, phone, session }, needs };
 }
 /** Step two: the code, and the account's extra password if it has one. */
 export async function finish(a: Account, code: string, password: string, w: Where): Promise<{ account: Account; needs?: "password" }> {
-  let needs: "password" | undefined, phone = a.phone; const { session } = await using(a, w, async (c) => { try { if (!password) { await signIn(c as any, { phone: a.phone, phoneCodeHash: a.code!, phoneCode: code }); return; } } catch (e) { if (!/SESSION_PASSWORD_NEEDED/.test(String((e as any).text ?? e))) throw e; needs = "password"; return; } const u = await checkPassword(c as any, password); if (!phone && u?.phoneNumber) phone = `+${u.phoneNumber}`; });
+  let needs: "password" | undefined, phone = a.phone; const { session } = await using(a, w, async (c) => { try { if (!password) { await signIn(c as any, { phone: a.phone, phoneCodeHash: a.code!, phoneCode: code }); return; } } catch (e) { if (!/SESSION_PASSWORD_NEEDED/.test(String((e as any).text ?? e))) throw e; needs = "password"; return; } const u = await checkPassword(c as any, password); if (u?.phoneNumber) phone = `+${u.phoneNumber}`; });
   return needs ? { account: { ...a, session }, needs } : { account: { ...a, session, phone, code: undefined } };
 }
 /** Finds the owner on Telegram once, by their number, and remembers them. */
