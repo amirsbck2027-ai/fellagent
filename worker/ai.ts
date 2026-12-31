@@ -16,7 +16,7 @@ export class Stop extends Error {}
 /** What the durable object lends to a conversation: a browser, files and code. */
 export interface Hands { tools: unknown[]; about(): string; halted(): boolean; step(say: string): void; text?(t: string): void; refs?: Ref[]; use(name: string, a: any): Promise<{ text: string; image?: string } | null>; read(ids: string[]): Promise<{ text: string; images: string[] }>; card: number | null; files: string[]; steps: string[] }
 type Msg = { role: string; content: string | null | unknown[]; reasoning_content?: string; tool_calls?: any[]; tool_call_id?: string };
-type Opt = { tools?: unknown[]; last?: boolean; think?: boolean; text?: (t: string) => void };
+type Opt = { tools?: unknown[]; last?: boolean; think?: boolean; text?: (t: string) => void; json?: boolean; /** Hears what this answer cost, in millionths of a dollar. */ spent?: (micro: number) => unknown };
 
 /* DeepSeek sometimes writes a tool call out as text instead of making it. It is turned back into a call, and never shown. */
 const BAR = "[|\uff5c\\s]*", LEAK = new RegExp(`<${BAR}DSML`), CALL1 = new RegExp(`<${BAR}DSML${BAR}invoke\\s+name="([\\w-]+)"\\s*>([\\s\\S]*?)(?:</${BAR}DSML${BAR}invoke\\s*>|$)`, "g"), ARG = new RegExp(`<${BAR}DSML${BAR}parameter\\s+name="([\\w-]+)"(?:\\s+string="(true|false)")?\\s*>([\\s\\S]*?)</${BAR}DSML${BAR}parameter\\s*>`, "g");
@@ -41,16 +41,21 @@ async function ask(env: Env, messages: Msg[], max: number, o: Opt = {}): Promise
   if (!env.DEEPSEEK_API_KEY) throw new Stop("Add DEEPSEEK_API_KEY and I can answer this. Everything else already works without it.");
   const s = await settings(env), now = Date.now(), day = local(now, s.tz).day, used = (await one<{ micro: number }>(env, "select micro from usage where day = ?", day))?.micro ?? 0;
   if (used >= s.cap * 1e6) throw new Stop("I've reached today's AI spending limit. It starts again at midnight, or you can raise it in Settings.");
-  const send = (think: boolean) => fetch(env.AI_URL ?? "https://api.deepseek.com/chat/completions", { method: "POST", headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, "content-type": "application/json" }, signal: AbortSignal.timeout(o.tools && max > 1000 ? 110000 : 45000), body: JSON.stringify({ model: env.AI_MODEL ?? "deepseek-flash", messages, max_tokens: max, thinking: { type: think ? "enabled" : "disabled" }, ...(think ? { reasoning_effort: "low" } : {}), ...(o.text ? { stream: true, stream_options: { include_usage: true } } : {}), ...(o.tools ? { tools: o.tools, ...(o.last ? { tool_choice: "none" } : {}) } : {}) }) });
+  const send = (think: boolean) => fetch(env.AI_URL ?? "https://api.deepseek.com/chat/completions", { method: "POST", headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, "content-type": "application/json" }, signal: AbortSignal.timeout(o.tools && max > 1000 ? 110000 : 45000), body: JSON.stringify({ model: env.AI_MODEL ?? "deepseek-flash", messages, max_tokens: max, thinking: { type: think ? "enabled" : "disabled" }, ...(think ? { reasoning_effort: "low" } : {}), ...(o.json ? { response_format: { type: "json_object" } } : {}), ...(o.text ? { stream: true, stream_options: { include_usage: true } } : {}), ...(o.tools ? { tools: o.tools, ...(o.last ? { tool_choice: "none" } : {}) } : {}) }) });
   // With thinking on, DeepSeek wants the thoughts of earlier answers back. Those from before are gone, so they go as empty.
   if (o.think) messages = messages.map((x) => (x.role === "assistant" && x.reasoning_content === undefined ? { ...x, reasoning_content: "" } : x));
   let r = await send(!!o.think); if (r.status === 400 && o.think) { thought.no++; console.error("deepseek thinking", (await r.text()).slice(0, 300)); o.think = false; r = await send(false); }
   if (!r.ok) { console.error("deepseek", r.status, (await r.text()).slice(0, 300)); throw new Stop(r.status === 402 ? "The DeepSeek account has run out of credit." : r.status === 401 ? "DeepSeek didn't accept the key. Check DEEPSEEK_API_KEY." : "DeepSeek isn't answering right now. Try again in a minute."); }
   const { msg, usage: seen } = await read(r, o.text), size = (x: unknown) => Math.ceil(JSON.stringify(x ?? "").length / 3), /* An answer that was cut off comes without its count, so it is estimated and the daily limit still holds. */ u = seen.completion_tokens === undefined && seen.prompt_tokens === undefined ? { prompt_tokens: size(messages) + size(o.tools), completion_tokens: size(msg) } : seen, hit = u.prompt_cache_hit_tokens ?? 0, miss = u.prompt_cache_miss_tokens ?? Math.max(0, (u.prompt_tokens ?? 0) - hit), out = u.completion_tokens ?? 0;
   if (msg.reasoning_content) thought.yes++;
-  await run(env, "insert into usage (day, calls, tin, hit, tout, micro) values (?, 1, ?, ?, ?, ?) on conflict (day) do update set calls = calls + 1, tin = tin + excluded.tin, hit = hit + excluded.hit, tout = tout + excluded.tout, micro = micro + excluded.micro", day, hit + miss, hit, out, cost({ hit, miss, out }, now));
+  await run(env, "insert into usage (day, calls, tin, hit, tout, micro) values (?, 1, ?, ?, ?, ?) on conflict (day) do update set calls = calls + 1, tin = tin + excluded.tin, hit = hit + excluded.hit, tout = tout + excluded.tout, micro = micro + excluded.micro", day, hit + miss, hit, out, cost({ hit, miss, out }, now)); await o.spent?.(cost({ hit, miss, out }, now));
   if (typeof msg.content === "string" && LEAK.test(msg.content)) { const x = leaked(msg.content); msg.content = x.text; if (!msg.tool_calls?.length && x.calls.length && !o.last) msg.tool_calls = x.calls; }
   return msg;
+}
+
+/** One question with a JSON answer. It has no tools, so whatever the text in it says, nothing can happen. */
+export async function askJson(env: Env, rules: string, text: string, max: number, spent?: (micro: number) => unknown): Promise<any> {
+  const m = await ask(env, [{ role: "system", content: rules }, { role: "user", content: text }], max, { json: true, spent }), t = String(m.content ?? "").replace(/^\s*```(json)?|```\s*$/g, ""); try { const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); return j && typeof j === "object" ? j : {}; } catch { throw new Stop("DeepSeek's answer came out broken. Try again."); }
 }
 
 /** What is going on with a problem, in plain words. Written once per kind of fault, then reused. */

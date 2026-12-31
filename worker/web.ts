@@ -5,6 +5,7 @@
 import { all, local, one, run, scrub, settings, short, type Env, type Site } from "./db";
 import { FAR_MONTH, farKey, farOpen, farSpent } from "./far";
 import { call, KEEP, type El, type Seen } from "./page";
+import { openAddress } from "./links";
 import { keep, password, unlock, type Login } from "./vault";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -13,7 +14,7 @@ export const DANGER = /\b(delete|remove|destroy|erase|log ?out|sign ?out|unsubsc
 const RISKY = /[/?=_-](log-?_?out|sign-?_?out|delete|remove|destroy|unsubscribe|deactivate|cancel)([/?&=_-]|$)/i;
 export type Step = { do: "type" | "choose" | "tick" | "press" | "attach"; k: string; n: string; i: number; text?: string; file?: string; agree?: string };
 export type Plan = { site: string; login: string; path: string; wide: boolean; steps: Step[]; role?: string };
-type Tab = { id: number; target: string; ses: string; ctx: string; frame: string; site: Site | null; login: Login | null; host: string; title: string; url: string; wide: boolean; hand: boolean; free: boolean; write: boolean; last: number; loading: boolean; stopped: string[]; errors: number; asked: string; agree: string; ask: string; quiet?: boolean; bad?: number; /** The numbered list the AI was shown last. */ told?: { k: string; n: string }[] };
+type Tab = { id: number; target: string; ses: string; ctx: string; frame: string; site: Site | null; login: Login | null; host: string; title: string; url: string; wide: boolean; hand: boolean; free: boolean; write: boolean; last: number; loading: boolean; stopped: string[]; errors: number; asked: string; agree: string; ask: string; quiet?: boolean; bad?: number; /** A stranger's page. Everything it loads is checked first, and nothing is ever sent. */ stranger?: boolean; /** The numbered list the AI was shown last. */ told?: { k: string; n: string }[] };
 export type Move = { tab: number; x: number; y: number; do: string; say: string };
 export interface Screen { pic(tab: number, d: string): void; move(m: Move): void; change(): void; /** 0: nobody is looking. 1: a small picture is enough. 2: the live view is open. */ watched(): number; /** The owner is on a call. */ calling(): boolean; /** How a tab looked just before it went to sleep. */ last(tab: number, d: string): void; file(id: string): Promise<{ name: string; type: string; data: Uint8Array } | null> }
 
@@ -89,11 +90,12 @@ export class Web {
   private async child(p: any, from?: string) {
     const t = this.tabs.find((x) => x.ses === from) ?? (from ? this.kids.get(from) : undefined), s = p.sessionId, c = this.cdp; if (!c || !t) return; // Tabs opened by Fella itself have no parent and are set up in open().
     if (p.targetInfo.type === "page") return void c.send("Target.closeTarget", { targetId: p.targetInfo.targetId }).catch(() => {});
-    this.kids.set(s, t); await c.send("Fetch.enable", { patterns: WATCH }, s).catch(() => {}); await c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s).catch(() => {}); await c.send("Runtime.runIfWaitingForDebugger", {}, s).catch(() => {});
+    this.kids.set(s, t); await c.send("Fetch.enable", { patterns: t.stranger ? ALL : WATCH }, s).catch(() => {}); await c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s).catch(() => {}); await c.send("Runtime.runIfWaitingForDebugger", {}, s).catch(() => {});
   }
   private mine(t: Tab, url: string) { try { const u = new URL(url); return u.protocol === "about:" || ((u.protocol === "https:" || u.protocol === "http:") && u.host.replace(/^www\./, "") === t.host); } catch { return false; } }
   /** Decides about one request. This is the rule everything else rests on. */
   private guard(t: Tab, p: any, s: string) {
+    if (t.stranger) { t.last = Date.now(); const { method, url } = p.request; void (async () => { const ok = ["GET", "HEAD", "OPTIONS"].includes(method) && (/^(data|blob):/.test(url) || (await openAddress(url))); if (!ok) t.stopped.push("load something private"); await this.cdp!.send(ok ? "Fetch.continueRequest" : "Fetch.failRequest", ok ? { requestId: p.requestId } : { requestId: p.requestId, errorReason: "BlockedByClient" }, s); })().catch(() => {}); return; }
     t.last = Date.now(); const { method, url, postData } = p.request, top = p.resourceType === "Document" && p.frameId === t.frame, read = ["GET", "HEAD", "OPTIONS"].includes(method); let no = "";
     if (top && !this.mine(t, url) && !t.free) no = `leave ${t.host}`;
     else if (!t.write && !t.free) { if (!read && !/[?&]grant_type=refresh_token\b/.test(url) && !asksOnly(url, postData)) no = "save something"; else if (top && RISKY.test(new URL(url).pathname + new URL(url).search)) no = "open an address that changes something"; }
@@ -115,15 +117,15 @@ export class Web {
   private async size(t: Tab) { const c = this.cdp!; await c.send("Emulation.setDeviceMetricsOverride", t.wide ? { width: 1200, height: 760, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: "landscapePrimary", angle: 90 } } : { width: 390, height: 740, deviceScaleFactor: 2, mobile: true, screenWidth: 390, screenHeight: 740, screenOrientation: { type: "portraitPrimary", angle: 0 } }, t.ses); await c.send("Emulation.setTouchEmulationEnabled", { enabled: !t.wide }, t.ses); await this.flat(t); }
 
   /** Opens a site, signed in if a login was given, or any public page when site is null. */
-  async open(site: Site | null, login: Login | null, path: string, wide = false, quiet = false, id = 0): Promise<Tab> {
+  async open(site: Site | null, login: Login | null, path: string, wide = false, quiet = false, id = 0, stranger = false): Promise<Tab> {
     const url = site ? new URL(path || "/", site.url) : new URL(path); if (!["http:", "https:"].includes(url.protocol)) throw new Error("I can only open web addresses."); const host = (site ? new URL(site.url) : url).host.replace(/^www\./, ""); if (url.host.replace(/^www\./, "") !== host) throw new Error(`That page isn't on ${host}.`);
     await this.start(!!site?.private); this.touch = Date.now(); const c = this.cdp!, had = quiet ? undefined : this.tabs.find((t) => !t.quiet && (site ? t.site?.id === site.id : !t.site && t.host === host) && (t.login?.id ?? "") === (login?.id ?? "") && !t.hand); if (had) { this.show(had.id); if (had.wide !== wide) { had.wide = wide; await this.size(had); } await this.nav(had, url.href); return had; }
     if (!quiet) this.asleep = this.asleep.filter((z) => !(site ? z.site === site.id && z.login === (login?.id ?? "") : z.url === url.href));
     if (!quiet && this.tabs.filter((t) => !t.quiet).length >= 5) await this.close(this.tabs.find((t) => t.id !== this.on && !t.quiet)!.id);
     const { browserContextId: ctx } = await c.send("Target.createBrowserContext", { disposeOnDetach: true }), { targetId } = await c.send("Target.createTarget", { url: "about:blank", browserContextId: ctx }), { sessionId: ses } = await c.send("Target.attachToTarget", { targetId, flatten: true });
-    const t: Tab = { id: id || this.next++, target: targetId, ses, ctx, frame: "", site, login, host, title: site?.name ?? host, url: url.href, wide, hand: false, free: false, write: false, last: Date.now(), loading: true, stopped: [], errors: 0, asked: "", agree: "", ask: "", quiet };
+    const t: Tab = { id: id || this.next++, target: targetId, ses, ctx, frame: "", site, login, host, title: site?.name ?? host, url: url.href, wide, hand: false, free: false, write: false, last: Date.now(), loading: true, stopped: [], errors: 0, asked: "", agree: "", ask: "", quiet, stranger };
     t.frame = (await c.send("Page.getFrameTree", {}, ses)).frameTree.frame.id; this.tabs.push(t); if (!quiet) this.show(t.id);
-    await Promise.all([c.send("Fetch.enable", { patterns: WATCH }, ses), c.send("Page.enable", {}, ses), c.send("Runtime.enable", {}, ses), c.send("Network.enable", {}, ses).then(() => c.send("Network.setBypassServiceWorker", { bypass: true }, ses)).then(() => c.send("Network.disable", {}, ses)).catch(() => {}), c.send("Page.addScriptToEvaluateOnNewDocument", { source: KEEP }, ses), c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, ses), this.size(t)]);
+    await Promise.all([c.send("Fetch.enable", { patterns: stranger ? ALL : WATCH }, ses), ...(stranger ? [c.send("Page.addScriptToEvaluateOnNewDocument", { source: "for(const k of ['WebSocket','RTCPeerConnection','webkitRTCPeerConnection','WebTransport','EventSource'])try{Object.defineProperty(globalThis,k,{value:undefined})}catch{}" }, ses)] : []), c.send("Page.enable", {}, ses), c.send("Runtime.enable", {}, ses), c.send("Network.enable", {}, ses).then(() => c.send("Network.setBypassServiceWorker", { bypass: true }, ses)).then(() => c.send("Network.disable", {}, ses)).catch(() => {}), c.send("Page.addScriptToEvaluateOnNewDocument", { source: KEEP }, ses), c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, ses), this.size(t)]);
     if (login) await this.signIn(t, login); if (!login || path) await this.nav(t, url.href); return t;
   }
   private async nav(t: Tab, url: string) { t.loading = true; t.stopped = []; const r = await this.cdp!.send("Page.navigate", { url }, t.ses, 25000); if (r.errorText && !/ABORTED/.test(r.errorText)) { t.loading = false; throw new Error(`${t.host} didn't open (${r.errorText.replace("net::ERR_", "").replace(/_/g, " ").toLowerCase()}).`); } await this.calm(t, 12000); }
@@ -146,6 +148,10 @@ export class Web {
   /** Looks at one public page by itself, without a tab the owner sees, and closes it again. Never signed in, never changes anything. */
   async peek(site: Site, path: string, all: boolean): Promise<{ pic: string; small: string; wide: string; full: string; words: any; code: number }> {
     const t = await this.open(site, null, path, false, true); try { await wait(500); const code = (await this.read(t)).code, words = await this.js(t, "marks"), pic = await this.photo(t, 74); if (!all) return { pic, small: "", wide: "", full: "", words, code }; const full = await this.tall(t); await this.js(t, "top"); const small = (await this.cdp!.send("Page.captureScreenshot", { format: "jpeg", quality: 72, clip: { x: 0, y: 0, width: 390, height: 520, scale: 0.42 } }, t.ses, 6000)).data as string; t.wide = true; await this.size(t); await wait(700); return { pic, small, wide: await this.photo(t, 74), full, words, code }; } finally { await this.close(t.id); }
+  }
+  /** Reads a page that needs a real browser. It gets the page's words and never touches it. */
+  async glance(url: string): Promise<{ html: string; url: string }> {
+    const t = await this.open(null, null, url, false, true, 0, true); try { await this.calm(t, 6000); const get = async (e: string) => String((await this.cdp!.send("Runtime.evaluate", { expression: e, returnByValue: true }, t.ses)).result.value ?? ""); return { html: (await get("document.documentElement.outerHTML")).slice(0, 3_000_000), url: await get("location.href") }; } finally { await this.close(t.id); }
   }
   /** How much of two pictures differs, from 0 to 1. Worked out inside an empty page. */
   async apart(a: string, b: string, near: boolean): Promise<number> {
@@ -246,7 +252,7 @@ export class Web {
   private loose: any = 0;
 }
 /** Only these can carry something away. Pictures, styles and fonts pass without a stop, which keeps pages quick. */
-const WATCH = ["Document", "XHR", "Fetch", "Ping", "Other"].map((resourceType) => ({ urlPattern: "*", resourceType, requestStage: "Request" }));
+const ALL = [{ urlPattern: "*", requestStage: "Request" }], WATCH = ["Document", "XHR", "Fetch", "Ping", "Other"].map((resourceType) => ({ urlPattern: "*", resourceType, requestStage: "Request" }));
 /** A GraphQL question reads, even though it is sent like a change. */
 function asksOnly(url: string, body?: string) { if (!body || !/graphql/i.test(url)) return false; try { const j = JSON.parse(body); return [j].flat().every((x) => typeof x.query === "string" && /^\s*(query\b|\{)/.test(x.query) && !/\b(mutation|subscription)\b/.test(x.query)); } catch { return false; } }
 export const siteNamed = async (env: Env, name: unknown) => { const n = String(name ?? "").toLowerCase().trim(); if (!n) return null; const l = await all<Site>(env, "select * from sites order by name"); return l.find((s) => s.id === n || s.name.toLowerCase() === n) ?? l.find((s) => s.name.toLowerCase().includes(n) || s.url.includes(n)) ?? null; };

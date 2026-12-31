@@ -14,6 +14,7 @@ import { appKeys, teleView } from "./ring";
 import { visitors, visit } from "./visits";
 import { isRepo } from "./code";
 import { ingest } from "./ingest";
+import { makerPost, makes, view } from "./maker";
 import { pushHost, send, vapid } from "./push";
 import { report } from "./report";
 import { keep, logins } from "./vault";
@@ -135,7 +136,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
       const r = await run(env, "insert into chats (role, text, at, files) values ('me', ?, ?, ?)", q, Date.now(), files.length ? JSON.stringify(files) : ""), said = r.meta.last_row_id; if (!files.length && (!env.DEEPSEEK_API_KEY || chip)) { await chat(env, q, { said, chip }); return ok(); } await tell(env, "/run", { q: q || "Have a look at this.", said, files }); return ok({ busy: true });
     }
     case "POST open": if (!env.AGENT) return bad("My browser isn't switched on here."); await tell(env, "/open", { site: b.site, login: b.login, path: b.path, wide: b.wide }); return ok();
-    case "GET files": return ok({ files: await all(env, "select id, name, type, size, by, at from files where ready = 1 and by <> 'pic' order by at desc limit 200") });
+    case "GET files": return ok({ files: await all(env, "select id, name, type, size, by, at from files where ready = 1 and by not in ('pic', 'make', 'draft', 'raw') order by at desc limit 200") });
     case "GET file": {
       // Lists and marks ask for the small picture, which is a few kilobytes instead of a hundred.
       const tiny = url.searchParams.get("size") === "s" ? await one(env, "select * from files where id = ? and ready = 1", id.replace(/-p$/, "-s")) : null; const f = tiny ?? (await one(env, "select * from files where id = ? and ready = 1", id)); if (!f || !env.AGENT) return bad("That file is gone.", 404); const r = await agent(env, `/file/${f.id}`); if (!r.ok) return bad("That file is gone.", 404); const see = NOPIC.test(f.type) && !url.searchParams.has("save");
@@ -164,6 +165,9 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "POST routine": { if (sub === "delete") { await run(env, "delete from routines where id = ?", +id); return ok(); } if (id) { await run(env, "update routines set active = ? where id = ?", b.active ? 1 : 0, +id); return ok(); } const t = short(b.say, 400); if (!t) return bad("Say what I should do."); await run(env, "insert into routines (say, hour, days) values (?, ?, ?)", t, Math.min(23, Math.max(0, Math.round(+b.hour) || 0)), String(b.days ?? "").replace(/[^0-6]/g, "")); return ok(); }
     case "POST call": if (!(await canCall(env))) return bad("Calls aren't set up yet."); try { await phoneOwner(env, "test", "This is a test call, and nothing is wrong."); return ok(); } catch (e) { return bad((e as Error).message); }
     case "POST action": { const x = await one(env, "select * from actions where id = ?", +id), take = x && (await run(env, "update actions set state = ? where id = ? and state = 'waiting'", b.yes ? "doing" : "no", +id)); if (!take?.meta.changes) return bad("That's already been answered."); if (!b.yes) return ok(); const work = (async () => { let state = "done", result: string; try { result = await yes(env, x); } catch (e) { state = "failed"; result = short((e as Error).message, 260); } await run(env, "update actions set state = ?, result = ?, done_at = ? where id = ?", state, result, Date.now(), +id); return { state, result }; })(); later(work); return ok(await work); }
+    case "GET makes": { const on = (await settings(env)).maker; return ok({ on, makes: on ? await makes(env) : [] }); }
+    case "GET make": { if (!(await settings(env)).maker) return bad("The website maker is off.", 404); const v = await view(env, id); return v ? ok(v) : bad("That website is gone.", 404); }
+    case "POST make": { if (!(await settings(env)).maker) return bad("The website maker is off."); try { return ok(await makerPost(env, id ?? "", sub ?? "", b)); } catch (e) { if (e instanceof Told || e instanceof Stop) return bad(e.message === "LIMIT" ? "This website has reached its spending limit." : e.message); return bad(short((e as Error).message, 200)); } }
     case "GET voice": return ok({ say: await hello(env, Number(url.searchParams.get("about")) || 0) });
     case "POST voice": {
       if (id === "talk") { if (!env.AGENT) return bad("Not here."); return ok(await tell(env, "/talk", { text: b.text })); }

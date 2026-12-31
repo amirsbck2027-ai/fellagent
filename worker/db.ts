@@ -25,8 +25,8 @@ export type Site = {
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
   pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas" };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -61,6 +61,18 @@ const LATER = [
   `create table if not exists logins (id text primary key, site_id text not null, role text not null, box text not null, url text not null default '', safe integer not null default 0, made integer not null default 0, state text not null default 'new', at integer not null, used_at integer not null default 0)`,
   `create table if not exists calls (id text primary key, issue_id integer, say text not null, tries integer not null default 0, state text not null default 'waiting', next_at integer not null, at integer not null)`,
   `create table if not exists routines (id integer primary key, say text not null, hour integer not null, days text not null default '', active integer not null default 1, last_day text not null default '')`,
+  // Version 7: websites Fella makes. "spent" and "cap" are millionths of a dollar.
+  `create table if not exists makes (id text primary key, name text not null default '', state text not null default 'reading', facts text not null default '', parts text not null default '', want text not null default '', look text not null default '', allow text not null default '', plan text not null default '', spent integer not null default 0, cap integer not null default 1000000, version integer not null default 0, live integer not null default 0, host text not null default '', address text not null default '', repo text not null default '', site_id text not null default '', client_id text not null default '', gone_at integer not null default 0, at integer not null, created_at integer not null)`,
+  `create table if not exists sources (id integer primary key, make_id text not null, kind text not null, ref text not null, title text not null default '', sub text not null default '', state text not null default 'wait', why text not null default '', orders text not null default '', facts text not null default '', at integer not null)`,
+  `create index if not exists sources_make on sources (make_id)`,
+  `create table if not exists make_pics (id text primary key, make_id text not null, source_id integer not null default 0, came text not null default '', state text not null default 'raw', w integer not null default 0, h integer not null default 0, sharp real not null default 0, person integer not null default -1, tint text not null default '', used integer not null default 0, allowed integer not null default 0, allowed_by text not null default '', allowed_at integer not null default 0, at integer not null)`,
+  `create index if not exists make_pics_make on make_pics (make_id)`,
+  `create table if not exists versions (id integer primary key, make_id text not null, n integer not null, title text not null, files text not null, look text not null default '', by text not null default 'fella', state text not null default 'kept', pic text not null default '', at integer not null, approved_at integer not null default 0)`,
+  `create index if not exists versions_make on versions (make_id, n)`,
+  `create table if not exists builds (id integer primary key, make_id text not null, job text not null, part text not null default '', state text not null default 'asked', link text not null default '', why text not null default '', saved text not null default '', sha text not null default '', checks text not null default '', at integer not null, heard_at integer not null default 0, done_at integer not null default 0)`,
+  `create table if not exists shares (make_id text primary key, token text not null unique, code text not null, ends_at integer not null, fails integer not null default 0, locked_until integer not null default 0, opens integer not null default 0, opened_at integer not null default 0, off integer not null default 0)`,
+  `create table if not exists peeks (id text primary key, make_id text not null, who text not null, version integer not null default 0, ends_at integer not null)`,
+  `create table if not exists said (id integer primary key, make_id text not null, say text not null, part text not null default '', state text not null default 'new', at integer not null)`,
   // Version 5: people who want to try the app.
   `create table if not exists waitlist (id integer primary key, name text not null, email text not null unique, site text not null default '', at integer not null, told_at integer not null default 0)`,
   // Version 4: the longer browser.
@@ -82,7 +94,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "6";
+const VERSION = "7";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { House, MessageCircle, Inbox as InboxI, KeyRound, PanelsTopLeft, ScanFace, Users } from "lucide-preact";
 import "./look.css";
 import "./fella.css";
+import "./maker.css";
 import { api, Asker, Btn, forget, go, link, Page, refresh, Toasts, toast, useLoad, Wait } from "./kit";
 import { family, spotNow, Stage, useNav, useShown } from "./nav";
 import { canPasskey, installed, ios, pushOn, pushState, usePasskey } from "./device";
@@ -26,6 +27,7 @@ import { Forms, TaskNew, Tasks } from "./tasks";
 import { ClientEdit, ClientPage, Clients, Invoice, Waitlist } from "./clients";
 import { CallHost } from "./call";
 import { FarSetup } from "./far";
+import { MakePage, MakeStart } from "./maker";
 import { AlertsPage, CallSetup, PaySetup, ScanPage, SettingsPage } from "./settings";
 
 /** The owner has signed in on this device before, so it opens on the sign-in and not on the waitlist. */
@@ -80,7 +82,7 @@ let counted = false; const count = () => { if (counted || known() || installed |
 /** Which page an address opens. */
 const page = (path: string) => {
   const [a, id, sub] = path.split("/").filter(Boolean);
-  return !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? null : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "waitlist" ? <Waitlist /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : id === "browser" ? <FarSetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
+  return !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? null : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "waitlist" ? <Waitlist /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : id === "browser" ? <FarSetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "make" ? (id ? <MakePage id={id} step={sub ?? ""} /> : <MakeStart />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
     : a === "site" ? (id === "new" ? <SiteNew /> : sub === "connect" ? <Connect id={id} /> : sub === "logins" ? <Logins id={id} /> : sub === "edit" ? <SiteEdit id={id} /> : <SitePage id={id} />) : a === "client" ? (id === "new" || sub === "edit" ? <ClientEdit id={id === "new" ? "" : id} /> : <ClientPage id={id} />) : <Home />;
 };
 /** The weather over the whole app. */

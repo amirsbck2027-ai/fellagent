@@ -1,4 +1,5 @@
 /** The part that never sleeps. Runs every minute from one cron trigger, in plain code. */
+import { makerMinute } from "./maker";
 import { own, runs } from "./own";
 import { answer } from "./calls";
 import { tell, agent, ago, all, DAY, local, meta, MIN, one, run, setMeta, settings, type Env, type Site } from "./db";
@@ -103,7 +104,7 @@ async function prune(env: Env, now: number, tz: string) {
   await env.DB.batch([
     env.DB.prepare("delete from checks where at < ?").bind(now - 8 * DAY), env.DB.prepare("delete from days where day < ?").bind(local(now - 400 * DAY, tz).day), env.DB.prepare("delete from events where at < ? and kind not in ('message', 'payment')").bind(now - 180 * DAY), env.DB.prepare("delete from events where at < ?").bind(now - 400 * DAY),
     env.DB.prepare("update issues set state = 'fixed' where state = 'open' and kind in ('error', 'urgent') and last_at < ?").bind(now - 7 * DAY), env.DB.prepare("delete from issues where last_at < ?").bind(now - 180 * DAY), env.DB.prepare("delete from sessions where seen < ?").bind(now - 90 * DAY), env.DB.prepare("delete from challenges where exp < ?").bind(now), env.DB.prepare("delete from cache where at < ?").bind(now - 30 * DAY), env.DB.prepare("delete from chats where at < ?").bind(now - 60 * DAY), env.DB.prepare("delete from calls where at < ?").bind(now - 30 * DAY), env.DB.prepare("update actions set state = 'old' where state = 'waiting' and at < ?").bind(now - DAY), env.DB.prepare("update actions set data = '' where at < ?").bind(now - 60 * DAY), 
-  ]); if (env.AGENT) for (const f of [...(await all(env, "select id from files where at < ? and by <> 'pic' limit 40", now - 90 * DAY)), ...(await stalePics(env, now)).map((id) => ({ id }))]) await agent(env, `/file/${f.id}`, { method: "DELETE" }); await oldVoice(env); await tidy(env, now);
+  ]); if (env.AGENT) for (const f of [...(await all(env, "select id from files where at < ? and by not in ('pic', 'make', 'draft') limit 40", now - 90 * DAY)), ...(await stalePics(env, now)).map((id) => ({ id }))]) await agent(env, `/file/${f.id}`, { method: "DELETE" }); await oldVoice(env); await tidy(env, now);
 }
 /** Tasks the owner asked for at a set hour. One at a time, so each gets its turn within the hour. */
 async function routines(env: Env, t: { day: string; hour: number }, now: number) {
@@ -128,6 +129,7 @@ export async function minute(env: Env, now = Date.now()) {
   if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
   if (m % 5 === 0) await safe("silence", () => silence(env, now));
   if (env.AGENT) await safe("routines", () => routines(env, t, now)); if (env.AGENT && m % 5 === 1) await safe("browser", () => tryBrowser(env)); if (env.AGENT) await safe("checkup", () => checkup(env)); await safe("own", async () => { const s = await own(env); if (s) await run(env, "update sites set heard_at = ? where id = ?", now, s.id); }); if (env.AGENT && env.AI && m % 5 === 2) await safe("voice", () => tryVoice(env));
+  if (s.maker) await safe("maker", () => makerMinute(env, now));
   await safe("answer", () => answer(env, now));
   await safe("flush", () => flush(env, now));
   if (s.summary && t.hour === s.summaryHour && t.minute < 10 && !(await one(env, "select 1 from summaries where day = ?", t.day))) await safe("summary", () => summary(env, t.day, now));

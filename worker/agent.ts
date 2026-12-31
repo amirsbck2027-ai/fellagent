@@ -3,6 +3,7 @@ import { chat, tryOut, type Hands } from "./ai";
 import { code, makeFix, planFix, putLive, type Fix } from "./code";
 import { all, bytes, one, plural, prepare, run, scrub, settings, short, token, type Env, type Site } from "./db";
 import { csv, docx, ext, MIME, page, xlsx, zip } from "./make";
+import { readAll as readFor, type Desk } from "./maker";
 import { send } from "./push";
 import { siteNamed, Web, type Asleep, type Plan } from "./web";
 import { saw } from "./looks";
@@ -63,6 +64,7 @@ export class Agent {
       if (a === "open") { const s = await siteNamed(this.env, b.site), l = b.login ? await one<Login>(this.env, "select * from logins where id = ? and site_id = ?", b.login, s?.id) : null; if (!s || (b.login && !l)) throw new Error("That site or login is gone."); if (this.busy) throw new Error("I'm in the middle of something. Tap stop first."); await this.web.open(s, l, String(b.path ?? ""), !!b.wide); return ok(); }
       if (a === "off") { this.halt = true; await this.web.end(); if (b.drop) for (const w of this.eyes()) try { w.close(4001, "signed out"); } catch {} return ok(); }
       if (a === "look") return ok(await this.look(b));
+      if (a === "maker") { if (b.do === "read") { const id = String(b.id); if (!this.reading.has(id)) { this.reading.add(id); void readFor(this.env, id, this.desk()).catch((e) => console.error("maker", String(e))).finally(() => { this.reading.delete(id); this.tell({ t: "make", id }); }); } return ok(); } if (b.do === "person") { const f = await this.load(String(b.file)); return ok({ n: f ? await this.desk().person(f.data) : -1 }); } }
       if (a === "keep") return ok({ id: await this.keepPic(un64(b.d), "") });
       if (a === "tele") return ok(await phone(this.env, this.ctx.storage, b));
       if (a === "talk") return ok(await this.talk(b));
@@ -190,6 +192,12 @@ export class Agent {
   }
   private async load(id: string) { const f = await one(this.env, "select name, type from files where id = ? and ready = 1", id); if (!f) return null; const l = [...this.ctx.storage.sql.exec("select d from bits where id = ? order by n", id)].map((x: any) => new Uint8Array(x.d)); if (!l.length) return null; const data = new Uint8Array(l.reduce((a, b) => a + b.length, 0)); let o = 0; for (const p of l) { data.set(p, o); o += p.length; } return { name: f.name as string, type: f.type as string, data }; }
   private async save(name: string, data: Uint8Array): Promise<string> { const id = token(12); name = short(name.replace(/[\\/:*?"<>|\n]/g, " "), 90) || "File"; await run(this.env, "insert into files (id, name, type, size, by, at) values (?, ?, ?, ?, 'fella', ?)", id, name, MIME[ext(name)] ?? "application/octet-stream", data.length, Date.now()); await this.store(id, new Blob([data as BlobPart]).stream() as any); if (!this.out.includes(id)) this.out.push(id); return id; }
+  private reading = new Set<string>();
+  /** What making a website needs from this computer. It can look at strangers' pages and read files, and nothing else. */
+  private desk(): Desk { return { glance: async (u) => { if (this.busy) throw new Error("busy"); return this.web.glance(u); }, words: async (id) => { const f = await one(this.env, "select * from files where id = ? and ready = 1", id); return f ? this.words(f) : ""; },
+    put: async (d, name, type, by) => { const id = token(12); await run(this.env, "insert into files (id, name, type, size, by, at) values (?, ?, ?, 0, ?, ?)", id, name, type, by, Date.now()); await this.store(id, new Blob([d as BlobPart]).stream() as any); return id; },
+    // Looks for people, so nobody's face is used without asking. -1 means it couldn't be checked.
+    person: async (d) => { if (!this.env.AI) return -1; try { const r = await this.env.AI.run("@cf/facebook/detr-resnet-50", { image: [...d] }); return Array.isArray(r) ? r.filter((x: any) => x.label === "person" && x.score > 0.6).length : -1; } catch (e) { console.error("person", String(e)); return -1; } } }; }
   /** The words inside a file. Worked out once, then remembered. */
   private async words(f: any): Promise<string> {
     if (f.text) return f.text; const x = await this.load(f.id); if (!x) return ""; let t = ""; const kind = x.type.split(";")[0], e = ext(f.name);
