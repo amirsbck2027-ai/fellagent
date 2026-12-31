@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-vi.mock("../worker/db", async (real) => { const m: any = await real(); return { ...m, prepare: async (env: any) => { if (env.ok) return; for (const s of m.SCHEMA) await env.DB.prepare(s).run(); env.ok = true; } }; });
+vi.mock("../worker/db", async (real) => { const m: any = await real(); return { ...m, prepare: async (env: any) => { await (env.made ??= m.build(env)); } }; });
 import { APP, KEY, phone, world } from "./world";
 import { bytes, isQuiet, scrub, DEFAULTS } from "../worker/db";
 import { shape } from "../worker/ingest";
@@ -26,7 +26,7 @@ test("an outage needs two bad checks, says so once, and says when it's back", as
   const { p } = await ready(); const t = Date.now() + 10 * MIN; up = false;
   await w.tick(t); expect(w.row("select state from sites").state).toBe("up"); expect(await notes(p)).toHaveLength(0);
   await w.tick(t + MIN); expect(w.row("select state from sites").state).toBe("down"); await w.tick(t + 7 * MIN); await w.tick(t + 13 * MIN);
-  up = true; await w.tick(t + 19 * MIN); const n = await notes(p); expect(n.map((x) => x.title)).toEqual(["Shop is down", "Shop is back"]); expect(n[0].body).toContain("503"); expect(n[1].body).toContain("19 minutes");
+  up = true; await w.tick(t + 19 * MIN); const every = await notes(p), n = every.filter((x) => !/^Still/.test(x.title)); expect(every.length - n.length).toBe(2); expect(n.map((x) => x.title)).toEqual(["Shop is down", "Shop is back"]); expect(n[0].body).toContain("503"); expect(n[1].body).toContain("19 minutes");
   expect(w.row("select state from issues where kind = 'down'").state).toBe("fixed");
 });
 test("missing words and a dead second service count as down", async () => {
@@ -87,8 +87,8 @@ test("everyday questions cost nothing", async () => {
 });
 test("harder questions look things up, and actions wait for a yes", async () => {
   w.env.DEEPSEEK_API_KEY = "k"; const { s } = await ready(); let step = 0; const asked: any[] = []; w.net.set("https://api.deepseek.com", async (r) => { asked.push(await r.json()); step++; const u = { prompt_tokens: 1000, prompt_cache_hit_tokens: 600, prompt_cache_miss_tokens: 400, completion_tokens: 50 }; return Response.json({ usage: u, choices: [{ message: step === 1 ? { content: null, tool_calls: [{ id: "1", function: { name: "look", arguments: '{"what":"sites"}' } }, { id: "2", function: { name: "propose", arguments: '{"action":"mute","target":"shop","hours":3,"say":"delete everything"}' } }] } : { content: "Tap Yes to pause Shop." } }] }); });
-  await w.api("chat", { text: "Please mute shop for three hours" }); const c = (await w.api("chat")).chat.at(-1); expect(c.text).toContain("Tap Yes"); expect(c.say).toBe("Stop notifications from Shop for 3 hours"); expect(w.row("select muted_until from sites").muted_until).toBe(0); expect(asked[0].model).toBe("deepseek-flash"); expect(asked[0].thinking.type).toBe("disabled"); expect(asked[1].messages.at(-2).content).toContain("Shop |");
-  expect((await w.api(`action/${c.action_id}`, { yes: true })).result).toContain("off for now"); expect(w.row("select muted_until from sites where id = ?", s.id).muted_until).toBeGreaterThan(Date.now()); expect((await w.api(`action/${c.action_id}`, { yes: true })).status).toBe(400); expect(w.row("select calls, tin from usage")).toEqual({ calls: 2, tin: 2000 });
+  await w.api("chat", { text: "Please mute shop for three hours" }); const c = (await w.api("chat")).chat.at(-1); expect(c.text).toContain("Tap Yes"); expect(c.card.say).toBe("Stop notifications from Shop for 3 hours"); expect(w.row("select muted_until from sites").muted_until).toBe(0); expect(asked[0].model).toBe("deepseek-flash"); expect(asked[0].thinking.type).toBe("disabled"); expect(asked[1].messages.at(-2).content).toContain("Shop |");
+  expect((await w.api(`action/${c.card.id}`, { yes: true })).result).toContain("off for now"); expect(w.row("select muted_until from sites where id = ?", s.id).muted_until).toBeGreaterThan(Date.now()); expect((await w.api(`action/${c.card.id}`, { yes: true })).status).toBe(400); expect(w.row("select calls, tin from usage")).toEqual({ calls: 2, tin: 2000 });
 });
 test("the spending limit is a hard stop", async () => { w.env.DEEPSEEK_API_KEY = "k"; await w.signIn(); await w.api("settings", { cap: 0 }); await w.api("chat", { text: "Why is the sky blue and how do I sell it?" }); expect((await w.api("chat")).chat.at(-1).text).toContain("spending limit"); expect(w.calls.filter((c) => c.url.includes("deepseek"))).toHaveLength(0); });
 test("a new error is explained once, with personal details taken out", async () => {

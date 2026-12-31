@@ -3,16 +3,25 @@ export interface Env {
   DB: any; ASSETS: { fetch(r: Request): Promise<Response> };
   LIMIT_IN?: { limit(o: { key: string }): Promise<{ success: boolean }> }; LIMIT_LOGIN?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string;
+  /** Fella's own computer: one durable object that keeps files and drives the browser. */
+  AGENT?: { idFromName(n: string): any; get(id: any): { fetch(r: Request | string, i?: RequestInit): Promise<Response> } }; BROWSER?: { fetch(r: string, i?: RequestInit): Promise<Response> }; AI?: any; BROWSER_MINUTES?: string;
+  /** Tests point this at a real Chrome. */
+  CDP?: () => Promise<{ ws: any; close(): Promise<unknown> }>;
+  CODE_TOKEN?: string; TWILIO_SID?: string; TWILIO_TOKEN?: string; TWILIO_FROM?: string; CALL_TO?: string;
 }
+export const agent = (env: Env, path: string, init?: RequestInit) => env.AGENT!.get(env.AGENT!.idFromName("fella")).fetch(new Request(`https://agent${path}`, init));
+/** A plain-worded reason from the durable object, fit to show the owner. */
+export class Told extends Error {}
+export const tell = async (env: Env, path: string, body: unknown = {}): Promise<any> => { const r = await agent(env, path, { method: "POST", body: JSON.stringify(body) }), j: any = await r.json().catch(() => ({})); if (!r.ok) throw new Told(j.error ?? "Something went wrong on my side."); return j; };
 export type Level = "critical" | "important" | "normal";
 export type Site = {
   id: string; name: string; url: string; private: number; level: "all" | "important" | "down" | "off"; muted_until: number; every: number; keyword: string; extra_url: string; link: string;
   vercel_project: string; vercel_team: string; secret: string; pubkey: string; state: "new" | "up" | "slow" | "down"; fails: number; slows: number; slow_ms: number;
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
-  web_day: string; web_n: number; client_id: string | null; created_at: number;
+  web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -39,13 +48,27 @@ export const SCHEMA = [
   `create table if not exists cache (k text primary key, v text not null, at integer not null)`,
   `create table if not exists summaries (day text primary key, text text not null, at integer not null)`,
 ];
-const VERSION = "1";
+/** Added after the first version went live. Each one is skipped if it is already there. */
+const LATER = [
+  `alter table sites add column repo text not null default ''`, `alter table chats add column files text not null default ''`, `alter table chats add column steps text not null default ''`,
+  `alter table actions add column data text not null default ''`, `alter table actions add column done_at integer not null default 0`, `alter table usage add column web integer not null default 0`,
+  `create table if not exists files (id text primary key, name text not null, type text not null, size integer not null, by text not null, text text not null default '', ready integer not null default 0, at integer not null)`,
+  `create table if not exists logins (id text primary key, site_id text not null, role text not null, box text not null, url text not null default '', safe integer not null default 0, made integer not null default 0, state text not null default 'new', at integer not null, used_at integer not null default 0)`,
+  `create table if not exists calls (id text primary key, issue_id integer, say text not null, tries integer not null default 0, state text not null default 'waiting', next_at integer not null, at integer not null)`,
+  `create table if not exists routines (id integer primary key, say text not null, hour integer not null, days text not null default '', active integer not null default 1, last_day text not null default '')`,
+];
+const VERSION = "2";
 let ready: Promise<void> | null = null;
+export async function build(env: Env) {
+  await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+  for (const s of LATER) await env.DB.prepare(s).run().catch((e: unknown) => { if (!/duplicate column/i.test(String(e))) throw e; });
+}
 /** Creates the tables on first use, so a deploy never needs a separate database step. */
 export function prepare(env: Env): Promise<void> {
   return (ready ??= (async () => {
     try { if ((await env.DB.prepare("select v from meta where k = 'schema'").first("v")) === VERSION) return; } catch {}
-    await env.DB.batch([...SCHEMA.map((s) => env.DB.prepare(s)), env.DB.prepare("insert or replace into meta (k, v) values ('schema', ?)").bind(VERSION)]);
+    await build(env);
+    await env.DB.prepare("insert or replace into meta (k, v) values ('schema', ?)").bind(VERSION).run();
   })().catch((e) => { ready = null; throw e; }));
 }
 

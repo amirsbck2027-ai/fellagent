@@ -1,5 +1,6 @@
 /** Signals from the sites. Signed ones come from a site's server or database, unsigned ones from a visitor's browser. */
 import { DAY, hex, hmac, local, MIN, one, plural, run, same, scrub, safeUrl, settings, sha, short, type Env, type Level, type Site } from "./db";
+import { chase } from "./calls";
 import { notify } from "./notify";
 import { explain } from "./ai";
 export const KINDS = { error: ["App error", "important"], message: ["New message", "normal"], signup: ["New sign-up", "normal"], form: ["Form sent", "normal"], payment: ["Payment", "normal"], urgent: ["Needs help now", "critical"], note: ["Note", "normal"] } as const satisfies Record<string, readonly [string, Level]>;
@@ -36,6 +37,7 @@ export async function record(env: Env, site: Site, s: Signal, ref: string | null
   const id = put.meta.last_row_id;
   if (s.kind === "error" || s.kind === "urgent") {
     const i = await raise(env, site, { kind: s.kind, print: await print(s.kind, s.title, s.place), title: s.title, detail: s.body, place: s.place, n: s.n }, now); await run(env, "update events set issue_id = ? where id = ?", i.id, id);
+    if (s.kind === "urgent") later(chase(env, "urgent", i.id, `Someone needs help on ${site.name}.`, now));
     if (s.kind === "urgent" || i.fresh) later(notify(env, { site, kind: s.kind, level, title: s.kind === "urgent" ? `${site.name} needs you` : `Something broke on ${site.name}`, body: site.private ? `${plural(s.n, ...MANY[s.kind])}. Open ${site.name} for the details.` : s.title, url: `/issue/${i.id}`, n: s.n }, now));
     if (s.kind === "error" && i.fresh && !site.private) later(explain(env, i.id, true).catch((e) => console.error("explain", String(e))));
   } else {

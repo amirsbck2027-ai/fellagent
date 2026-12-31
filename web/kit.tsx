@@ -47,6 +47,9 @@ export const secs = (ms: number) => (ms < 950 ? `${Math.round(ms)} ms` : `${(ms 
 export const money = (c: number) => `$${(c / 100).toLocaleString("en-SG", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 export const host = (u: string) => { try { return new URL(u).host.replace(/^www\./, ""); } catch { return u; } };
 
+/** Counts up to a number the first time it is seen. */
+export function Count({ n }: { n: number }) { const [v, set] = useState(0), from = useRef(0); useEffect(() => { if (matchMedia("(prefers-reduced-motion: reduce)").matches || n === from.current) { set(n); return; } const a = from.current, t0 = performance.now(); let raf = 0; const f = (t: number) => { const k = Math.min(1, (t - t0) / 650); set(Math.round(a + (n - a) * (1 - (1 - k) ** 3))); if (k < 1) raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); from.current = n; return () => cancelAnimationFrame(raf); }, [n]); return <>{v}</>; }
+
 /* Page */
 export type Ic = ComponentType<any>;
 type PageP = { title: string; lead?: string; children?: ComponentChildren; tab?: boolean; hero?: ComponentChildren; right?: ComponentChildren; foot?: ComponentChildren; plain?: boolean };

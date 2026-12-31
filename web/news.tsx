@@ -4,7 +4,10 @@ import { Activity, AlertTriangle, ArrowUpRight, Check, CreditCard, FileText, Gau
 import { ago, api, back, Btn, copy, Empty, Facts, go, host, IB, link, Page, Row, Section, secs, Seg, toast, useLoad, Wait, when, type Ic } from "./kit";
 import { pushState } from "./device";
 import { hour, Sky } from "./sky";
+import { Fella } from "./fella";
 import { tellDay } from "./words";
+import { answer } from "./card";
+import { Count } from "./kit";
 export const ICON: Record<string, Ic> = { error: AlertTriangle, message: MessageCircle, signup: UserPlus, form: FileText, payment: CreditCard, urgent: Siren, note: StickyNote, down: WifiOff, up: Wifi, slow: Gauge, deploy: Rocket };
 export type Light = "green" | "amber" | "red" | "none";
 export const light = (s: any, issues: any[]): Light => { const mine = issues.filter((i) => i.site_id === s.id); return s.state === "down" || mine.some((i) => i.kind === "urgent") ? "red" : s.state === "new" ? "none" : mine.length ? "amber" : "green"; };
@@ -22,20 +25,20 @@ export function Home() {
   const sub = !d.sites.length ? "Add a website and I'll start checking it." : stale ? `My last check was ${ago(d.beat)} ago, so this may be out of date.` : `Checked ${ago(Math.max(...d.sites.map((s: any) => s.last_at))) === "now" ? "just now" : `${ago(Math.max(...d.sites.map((s: any) => s.last_at)))} ago`}`;
   const next = () => {
     if (!d.sites.length) return <div class="next"><h2>Add your first site</h2><p>Paste its address. Checks start straight away.</p><Btn onClick={() => go("/site/new")}>Add a site</Btn></div>;
-    if (d.waiting[0]) return <div class="next"><div class="tag">Waiting for your yes</div><h2>{d.waiting[0].say}?</h2><p>I suggested this in Ask.</p><div class="two"><Btn onClick={() => answer(d.waiting[0].id, true, load)}>Yes</Btn><Btn kind="ghost" onClick={() => answer(d.waiting[0].id, false, load)}>No</Btn></div></div>;
+    if (d.waiting[0]) return <div class="next"><div class="tag">Waiting for your yes</div><h2>{d.waiting[0].say}?</h2><p>I suggested this in Ask.</p>{["web", "code", "live"].includes(d.waiting[0].type) ? <Btn onClick={() => go("/ask")}>See exactly what</Btn> : <div class="two"><Btn onClick={() => answer(d.waiting[0].id, true, load)}>Yes</Btn><Btn kind="ghost" onClick={() => answer(d.waiting[0].id, false, load)}>No</Btn></div>}</div>;
     if (first) return <div class="next"><div class={`tag ${first.kind === "down" || first.kind === "urgent" ? "bad" : "warn"}`}><AlertTriangle size={19} />{names[first.site_id]}<span class="mu" style={{ marginLeft: "auto" }}>{ago(first.last_at)}</span></div><h2>{plain(first)}</h2><p>{first.n > 1 ? `Seen ${first.n} times.` : "Seen once."}{d.issues.length > 1 ? ` ${d.issues.length - 1} more after this.` : ""}</p><Btn onClick={() => go(`/issue/${first.id}`)}>Have a look</Btn></div>;
     if (push === "off" || push === "install") return <div class="next"><h2>Let me reach you</h2><p>Turn on notifications and I'll tell you the moment something happens.</p><Btn onClick={() => go("/alerts")}>Turn on notifications</Btn></div>; return null;
   };
   return <Page tab title="Home" right={<IB icon={Settings} label="Settings" onClick={() => go("/settings")} />} hero={<div class="sky"><Sky mood={mood} /><div class="say"><h1>{head}</h1><p>{sub}</p></div></div>}>
+    <button class="askbar" onClick={() => go("/ask")}><Fella size={34} feel={red.length ? "worry" : "rest"} /><span>Ask Fella anything</span></button>
     {next()}
-    {d.sites.length > 0 && <div class="tally" style={d.waiting[0] || first || push === "off" || push === "install" ? undefined : { marginTop: 0 }}>{[["message", "Messages"], ["signup", "Sign-ups"], ["form", "Forms"]].map(([k, l]) => <div key={k}><b>{d.today[k] ?? 0}</b><span>{l} today</span></div>)}</div>}
+    {d.sites.length > 0 && <div class="tally" style={d.waiting[0] || first || push === "off" || push === "install" ? undefined : { marginTop: 0 }}>{[["message", "Messages"], ["signup", "Sign-ups"], ["form", "Forms"]].map(([k, l]) => <div key={k}><b><Count n={d.today[k] ?? 0} /></b><span>{l} today</span></div>)}</div>}
     {d.sites.length > 0 && <Section title="Sites" action={<button class="tx" onClick={() => go("/site/new")}>Add</button>}>{lights.map(([s, l]: any) => <Row key={s.id} to={`/site/${s.id}`} left={<span class={`dot ${l}`} role="img" aria-label={SAY[l as Light]} />} title={s.name} sub={l === "green" ? `Opens in ${secs(s.last_ms)}` : l === "amber" ? plain(d.issues.find((i: any) => i.site_id === s.id)) : s.last_error || SAY[l as Light]} tone={l === "red" ? "bad" : l === "amber" ? "warn" : ""} below={<Ticks day={s.day} now={d.now} />} />)}</Section>}
     {d.note && <Section title="The last 24 hours"><p class="fg2">{d.note.text}</p><p class="small" style={{ marginTop: 6 }}>{tellDay(d.note.day)}</p></Section>}
     {owed.length > 0 && <Section title="Not paid yet" action={<button class="tx" onClick={() => go("/clients")}>Clients</button>}>{owed.slice(0, 3).map((c: any) => <Row key={c.id} to={`/client/${c.id}`} title={c.name} amount={`$${(c.price / 100).toLocaleString("en-SG")}`} />)}</Section>}
     {d.sites.length > 0 && <Section title="Latest" action={d.recent.length ? <button class="tx" onClick={() => go("/activity")}>See all</button> : undefined}>{d.recent.length ? d.recent.slice(0, 6).map((e: any) => <EventRow key={e.id} e={e} site={names[e.site_id]} />) : <Empty title="Quiet so far" body="Errors, messages and sign-ups show up here as they happen." />}</Section>}
   </Page>;
 }
-export async function answer(id: number, yes: boolean, then: () => unknown) { try { const r = await api(`action/${id}`, { yes }); if (yes && location.pathname !== "/ask") toast(r.result); } catch (e) { toast((e as Error).message); } await then(); }
 
 function List({ kind }: { kind: string }) {
   const { d, err, set } = useLoad(`events${kind ? `?kind=${kind}` : ""}`, 30000), home = useLoad("home").d, names = Object.fromEntries((home?.sites ?? []).map((s: any) => [s.id, s.name])), [end, setEnd] = useState(false);

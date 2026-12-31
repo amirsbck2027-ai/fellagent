@@ -27,13 +27,18 @@ jobs:
           OWNER_KEY: ${{ secrets.OWNER_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          CODE_TOKEN: ${{ secrets.CODE_TOKEN }}
+          TWILIO_SID: ${{ secrets.TWILIO_SID }}
+          TWILIO_TOKEN: ${{ secrets.TWILIO_TOKEN }}
+          TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
+          CALL_TO: ${{ secrets.CALL_TO }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::warning::Checked, but not live yet. Add CLOUDFLARE_API_TOKEN in Settings > Secrets and variables > Actions, then run this again."
             exit 0
           fi
           file="$RUNNER_TEMP/keys.json"; trap 'rm -f "$file"' EXIT
-          node -e 'const k={};for(const n of ["OWNER_KEY","DEEPSEEK_API_KEY","VERCEL_TOKEN"])if(process.env[n])k[n]=process.env[n].trim();require("fs").writeFileSync(process.argv[1],JSON.stringify(k),{mode:0o600})' "$file"
+          node -e 'const k={};for(const n of ["OWNER_KEY","DEEPSEEK_API_KEY","VERCEL_TOKEN","CODE_TOKEN","TWILIO_SID","TWILIO_TOKEN","TWILIO_FROM","CALL_TO"])if(process.env[n])k[n]=process.env[n].trim();require("fs").writeFileSync(process.argv[1],JSON.stringify(k),{mode:0o600})' "$file"
           npx wrangler deploy --secrets-file "$file"
           url=$(node -p 'require("fs").readFileSync("wrangler.jsonc","utf8").match(/"APP_URL": "([^"]+)"/)[1]')
           for i in $(seq 12); do got=$(curl -s -m 10 "$url/api/me" || true); case "$got" in *'"ready"'*) break;; esac; sleep 5; done

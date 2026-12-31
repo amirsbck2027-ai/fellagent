@@ -8,6 +8,10 @@ import { Face, hour, Sky } from "./sky";
 import { Home, Inbox, IssuePage, Log, MessagePage } from "./news";
 import { Connect, SiteEdit, SiteNew, SitePage } from "./sites";
 import { Ask } from "./ask";
+import { FilesPage } from "./files";
+import { Logins } from "./logins";
+import { Did } from "./did";
+import { Tasks } from "./tasks";
 import { ClientEdit, ClientPage, Clients } from "./clients";
 import { AlertsPage, SettingsPage } from "./settings";
 
@@ -23,7 +27,7 @@ function Welcome({ me, done }: { me: { ready: boolean; passkeys: number }; done:
 }
 
 const NAV = [["/", "Home", House], ["/inbox", "Inbox", InboxI], ["/ask", "Ask", MessageCircle], ["/clients", "Clients", Users]] as const;
-function Tabs({ path, unread }: { path: string; unread: number }) { return <nav class="tabs" aria-label="Main"><span class="rail"><img src="/icon.svg" width="30" height="30" alt="" />Fella</span>{NAV.map(([to, l, I]) => { const on = path === to || (to !== "/" && path.startsWith(to)) || (to === "/clients" && path.startsWith("/client")) || (to === "/inbox" && /^\/(message|issue|activity)/.test(path)) || (to === "/" && /^\/(site|settings|alerts)/.test(path)); return <a key={to} class={on ? "on" : ""} aria-current={on ? "page" : undefined} {...link(to)}><I size={25} strokeWidth={1.8} />{l}{to === "/inbox" && unread > 0 && <span class="pip" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>}</a>; })}</nav>; }
+function Tabs({ path, unread }: { path: string; unread: number }) { return <nav class="tabs" aria-label="Main"><span class="rail"><img src="/icon.svg" width="30" height="30" alt="" />Fella</span>{NAV.map(([to, l, I]) => { const on = path === to || (to !== "/" && path.startsWith(to)) || (to === "/clients" && path.startsWith("/client")) || (to === "/inbox" && /^\/(message|issue|activity)/.test(path)) || (to === "/" && /^\/(site|settings|alerts|files|did|tasks)/.test(path)); return <a key={to} class={on ? "on" : ""} aria-current={on ? "page" : undefined} {...link(to)}><I size={25} strokeWidth={1.8} />{l}{to === "/inbox" && unread > 0 && <span class="pip" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>}</a>; })}</nav>; }
 
 function App() {
   const path = usePath(), [me, set] = useState<any>(null), [off, setOff] = useState(false), [unread, setUnread] = useState(0), [wide, setWide] = useState(innerWidth >= 900);
@@ -37,8 +41,8 @@ function App() {
   if (off) return <main class="page"><h1 class="title">You're offline</h1><p class="lead">Fella opens again when you're connected.</p><Btn onClick={load}>Try again</Btn></main>;
   if (!me) return null; if (!me.in) return <Welcome me={me} done={() => { set({ ...me, in: true }); load(); }} />;
   const [a, id, sub] = path.split("/").filter(Boolean), page =
-    !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? <SettingsPage /> : a === "alerts" ? <AlertsPage />
-    : a === "site" ? (id === "new" ? <SiteNew /> : sub === "connect" ? <Connect id={id} /> : sub === "edit" ? <SiteEdit id={id} /> : <SitePage id={id} />) : a === "client" ? (id === "new" || sub === "edit" ? <ClientEdit id={id === "new" ? "" : id} /> : <ClientPage id={id} />) : <Home />;
+    !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? <SettingsPage /> : a === "alerts" ? <AlertsPage /> : a === "files" ? <FilesPage /> : a === "did" ? <Did /> : a === "tasks" ? <Tasks />
+    : a === "site" ? (id === "new" ? <SiteNew /> : sub === "connect" ? <Connect id={id} /> : sub === "logins" ? <Logins id={id} /> : sub === "edit" ? <SiteEdit id={id} /> : <SitePage id={id} />) : a === "client" ? (id === "new" || sub === "edit" ? <ClientEdit id={id === "new" ? "" : id} /> : <ClientPage id={id} />) : <Home />;
   return <div class="in-app"><div key={path}>{page}</div>{(wide || !a || ["inbox", "ask", "clients"].includes(a)) && <Tabs path={path} unread={unread} />}<Toasts /><Asker /></div>;
 }
 render(<App />, document.getElementById("app")!);
