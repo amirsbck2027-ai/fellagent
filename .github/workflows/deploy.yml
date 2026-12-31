@@ -54,3 +54,10 @@ jobs:
           for i in $(seq 12); do got=$(curl -s -m 10 "$url/api/me" || true); case "$got" in *'"ready"'*) break;; esac; sleep 5; done
           case "$got" in *'"ready"'*) ;; *) echo "::error::It deployed, but $url isn't answering yet."; exit 1;; esac
           case "$got" in *'"ready":true'*) echo "Live at $url" | tee -a "$GITHUB_STEP_SUMMARY";; *) echo "::warning::Live at $url, but nobody can sign in. Add OWNER_KEY with at least 12 characters, then run this again.";; esac
+      - name: Previews
+        if: env.LIVE == 'true' && env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          npx wrangler deploy -c sites/wrangler.jsonc
+          url=$(node -p 'require("fs").readFileSync("wrangler.jsonc","utf8").match(/"SITES_URL": "([^"]+)"/)[1]')
+          for i in $(seq 12); do got=$(curl -s -m 10 "$url/" || true); [ "$got" = "Nothing here" ] && break; sleep 5; done
+          [ "$got" = "Nothing here" ] || { echo "::error::Fella is live, but previews at $url aren't answering yet."; exit 1; }

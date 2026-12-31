@@ -1,4 +1,5 @@
 /** The part that never sleeps. Runs every minute from one cron trigger, in plain code. */
+import { trial } from "./trial";
 import { makerMinute } from "./maker";
 import { own, runs } from "./own";
 import { answer } from "./calls";
@@ -129,6 +130,7 @@ export async function minute(env: Env, now = Date.now()) {
   if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where off = 0 and facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
   if (m % 5 === 0) await safe("silence", () => silence(env, now));
   if (env.AGENT) await safe("routines", () => routines(env, t, now)); if (env.AGENT && m % 5 === 1) await safe("browser", () => tryBrowser(env)); if (env.AGENT) await safe("checkup", () => checkup(env)); await safe("own", async () => { const s = await own(env); if (s) await run(env, "update sites set heard_at = ? where id = ?", now, s.id); }); if (env.AGENT && env.AI && m % 5 === 2) await safe("voice", () => tryVoice(env));
+  await safe("trial", () => trial(env));
   if (s.maker) await safe("maker", () => makerMinute(env, now));
   await safe("answer", () => answer(env, now));
   await safe("flush", () => flush(env, now));

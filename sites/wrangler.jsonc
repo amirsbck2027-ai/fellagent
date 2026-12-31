@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  // Shows drafts on an address of their own. Not part of the deploy until the owner says yes to a public address.
+  // Shows drafts on an address of their own, with no keys in it. Deployed right after Fella.
   "name": "fella-sites",
   "main": "index.ts",
   "account_id": "64701e9d1a3471ad45ff6436f7a19e90",
