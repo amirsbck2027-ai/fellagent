@@ -26,8 +26,8 @@ export type Site = {
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
   pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number; /** Taken down on purpose. */ off: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: false, builds: 2, buildNight: false, nightWork: true };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -80,6 +80,12 @@ const LATER = [
   `alter table makes add column up text not null default ''`, `alter table sites add column off integer not null default 0`,
   // Version 10: a business's own link to its menu.
   `create table if not exists doors (make_id text primary key, token text not null unique, at integer not null, used_at integer not null default 0)`,
+  // Version 11: jobs in small parts, and one book for everything that costs.
+  `create table if not exists jobs (id integer primary key, kind text not null, say text not null, plan text not null default '', state text not null default 'planned', night integer not null default 0, cap_micro integer not null default 0, builds integer not null default 0, from_at integer not null default 0, until_at integer not null default 0, at integer not null, why text not null default '', result text not null default '', url text not null default '', done_at integer not null default 0, seen_at integer not null default 0)`,
+  `create table if not exists parts (id integer primary key, job_id integer not null, who text not null default '', does text not null, owns text not null default '', needs text not null default '', state text not null default 'waiting', tries integer not null default 0, notes text not null default '', out text not null default '', at integer not null)`,
+  `create index if not exists parts_job on parts (job_id)`,
+  `create table if not exists ledger (id integer primary key, job_id integer not null default 0, kind text not null, day text not null, held integer not null default 0, spent integer not null default 0, at integer not null)`,
+  `create index if not exists ledger_day on ledger (day, kind)`, `create index if not exists ledger_job on ledger (job_id)`,
   // Version 5: people who want to try the app.
   `create table if not exists waitlist (id integer primary key, name text not null, email text not null unique, site text not null default '', at integer not null, told_at integer not null default 0)`,
   // Version 4: the longer browser.
@@ -101,7 +107,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "10";
+const VERSION = "11";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

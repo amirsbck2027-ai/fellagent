@@ -4,6 +4,7 @@ import { code, makeFix, planFix, putLive, type Fix } from "./code";
 import { all, bytes, one, plural, prepare, run, scrub, settings, short, token, type Env, type Site } from "./db";
 import { csv, docx, ext, MIME, page, xlsx, zip } from "./make";
 import { watchBuilds } from "./build";
+import { jobTick } from "./jobs";
 import { watchLive, type Tester } from "./live";
 import { doorPost, wipe } from "./care";
 import { makerPost, readAll as readFor, type Desk } from "./maker";
@@ -35,7 +36,7 @@ const GO = /^(ok(ay)?[, ]*)?(go on|carry on|continue|keep going|wake( it)?( up)?
 const PIECE = 1_000_000, MOST = 25_000_000, ROOM = 600_000_000;
 
 export class Agent {
-  web: Web; busy = false; halt = false; say = ""; steps: string[] = []; out: string[] = []; card: number | null = null; private pics = new Map<number, { d: string; at: number }>(); private sent = 0; private due: any = 0; private mine = false;
+  web: Web; busy = false; halt = false; say = ""; steps: string[] = []; out: string[] = []; card: number | null = null; private pics = new Map<number, { d: string; at: number }>(); private sent = 0; private due: any = 0; private jobbing = false; private mine = false;
   constructor(private ctx: any, private env: Env) {
     ctx.storage.sql.exec("create table if not exists bits (id text not null, n integer not null, d blob not null, primary key (id, n))"); ctx.storage.sql.exec("create table if not exists naps (id integer primary key, d text not null, at integer not null)");
     this.web = new Web(env, { pic: (tab, d) => this.show(tab, d), move: (m) => this.tell({ t: "move", ...m }), change: () => { this.nap(); void this.state(); }, calling: () => this.eyes().some((w) => w.deserializeAttachment?.()?.call), last: (tab, d) => { this.pics.set(tab, { d, at: Date.now() }); if (tab === this.web.on) this.tell(this.picOf(tab)!); }, watched: () => Math.max(0, ...this.eyes().map((w) => this.see(w))), file: (id) => this.load(id) }); this.wakeUp();
@@ -69,6 +70,7 @@ export class Agent {
       if (a === "off") { this.halt = true; await this.web.end(); if (b.drop) for (const w of this.eyes()) try { w.close(4001, "signed out"); } catch {} return ok(); }
       if (a === "look") return ok(await this.look(b));
       if (a === "maker") { /* Work with big files, or with many steps, has more room here than in the app's own door. */ if (b.do === "post") return ok(await makerPost(this.env, String(b.id ?? ""), String(b.sub ?? ""), b.b ?? {})); if (b.do === "watch") { if (!this.watching) { this.watching = true; try { await watchBuilds(this.env, Number(b.now) || Date.now()); const s = await settings(this.env); await watchLive(this.env, this.tester(), s.tz, s.hands, Number(b.now) || Date.now()); } finally { this.watching = false; } } return ok(); } if (b.do === "read") { const id = String(b.id); if (!this.reading.has(id)) { this.reading.add(id); void readFor(this.env, id, this.desk()).catch((e) => console.error("maker", String(e))).finally(() => { this.reading.delete(id); this.tell({ t: "make", id }); }); } return ok(); } if (b.do === "door") return ok(await doorPost(this.env, String(b.id), b.b ?? {})); if (b.do === "wipe") { await wipe(this.env, Number(b.now) || Date.now(), async (l) => { for (const x of l) this.ctx.storage.sql.exec("delete from bits where id = ?", x); for (let i = 0; i < l.length; i += 90) { const p = l.slice(i, i + 90); await run(this.env, `delete from files where id in (${p.map(() => "?").join(",")})`, ...p); } }); return ok(); } if (b.do === "person") { const f = await this.load(String(b.file)); return ok({ n: f ? await this.desk().person(f.data) : -1 }); } }
+      if (a === "jobs") { if (this.jobbing || this.busy) return ok({ n: 0 }); this.jobbing = true; try { return ok({ n: await jobTick(this.env, Number(b.now) || Date.now(), () => this.busy) }); } finally { this.jobbing = false; } }
       if (a === "keep") return ok({ id: await this.keepPic(un64(b.d), "") });
       if (a === "tele") return ok(await phone(this.env, this.ctx.storage, b));
       if (a === "talk") return ok(await this.talk(b));
@@ -103,7 +105,7 @@ export class Agent {
     this.busy = this.web.busy = true; this.halt = false; this.say = "Thinking"; this.steps = []; this.out = b.keep ?? []; this.card = null; this.trail = b.routine ? [] : null; await this.ctx.storage.put("job", 1); await this.ctx.storage.setAlarm(Date.now() + 45000); void this.state(); let text = "";
     const p = !b.hidden && !b.routine && this.point && Date.now() - this.point.at < 300000 && this.web.tab(this.point.tab) ? this.point : null; if (!b.hidden && !b.routine) { if (this.point) this.tell({ t: "pointed", tab: 0 }); this.point = null; }
     if (GO.test(b.q) && this.web.asleep.some((z) => z.id === this.web.on)) await this.web.wake().catch(() => {});
-    try { text = await chat(this.env, b.q, { ...(p ? { point: { text: p.text, image: p.image } } : {}), said: b.said, files: b.files, hidden: b.hidden || !!b.routine, aloud: b.aloud, hands: this.hands() }); if (b.routine || (!b.aloud && !this.eyes().length)) await send(this.env, { title: this.card ? "Waiting for your yes" : b.routine ? "I did what you set up" : "Fella", body: short(text, 160), url: "/ask", tag: "answer" }); } catch (e) { console.error("job", String((e as Error).stack ?? e)); }
+    try { text = await chat(this.env, b.q, { ...(p ? { point: { text: p.text, image: p.image } } : {}), said: b.said, files: b.files, hidden: b.hidden || !!b.routine, alone: !!b.routine, aloud: b.aloud, hands: this.hands() }); if (b.routine || (!b.aloud && !this.eyes().length)) await send(this.env, { title: this.card ? "Waiting for your yes" : b.routine ? "I did what you set up" : "Fella", body: short(text, 160), url: "/ask", tag: "answer" }); } catch (e) { console.error("job", String((e as Error).stack ?? e)); }
     finally { clearTimeout(this.pen); this.words1 = ""; if (b.routine) await run(this.env, "update routines set last = ?, path = ? where id = ?", Date.now(), JSON.stringify(this.trail ?? []), b.routine).catch(() => {}); this.trail = null; this.busy = this.web.busy = false; this.say = ""; this.steps = []; await this.ctx.storage.delete("job"); await this.ctx.storage.deleteAlarm(); this.tell({ t: "done" }); void this.state(); } return text;
   }
   private turn: Promise<string> | null = null; private since = 0;

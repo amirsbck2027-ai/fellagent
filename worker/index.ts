@@ -23,6 +23,8 @@ import { report } from "./report";
 import { answerCard, needYes, settle } from "./locked/cards";
 import { saveSettings } from "./locked/settings";
 import { up } from "./up";
+import { jobsView, jobView, KINDS, startJob, stopJob } from "./jobs";
+import { buildsToday, purse } from "./locked/purse";
 import { goneView, lookouts } from "./lookout";
 import { dropLogin, dropLogins, keep, logins } from "./locked/vault";
 import { ext, MIME } from "./make";
@@ -63,7 +65,8 @@ async function home(env: Env) {
     all(env, "select kind, sum(n) n from events where at >= ? group by kind", today), all(env, "select id, site_id, kind, title, substr(body, 1, 160) body, who, n, at, issue_id, read from events order by at desc limit 8"),
     all(env, "select site_id, at / 1800000 slot, min(ok) ok, max(ms) ms from checks where at > ? group by site_id, slot", now - DAY), all(env, "select id, type, say, data from actions where state = 'waiting' and at > ? order by id desc limit 3", now - DAY), one(env, "select day, text from summaries order by day desc limit 1"), one<{ v: string }>(env, "select v from meta where k = 'beat'"), all(env, "select id, name, price, cycle, paid, renews from clients order by name"), one<{ n: number }>(env, "select count(*) n from subs"), visitors(env, s.tz, undefined, now), all(env, "select site_id, n from visits where day = ? and what = 'all'", local(now, s.tz).day), one<{ n: number }>(env, "select count(*) n from forms where state = 'bad'"),
   ]);
-  return { now, sites: sites.map((x) => ({ ...open(x), seen: by.find((v) => v.site_id === x.id)?.n ?? 0, day: checks.filter((c) => c.site_id === x.id).map((c) => [c.slot, c.ok, c.ms]) })), issues, unread: unread!.n, today: Object.fromEntries(counts.map((c) => [c.kind, c.n])), recent, waiting: waiting.map(({ data, ...x }) => ({ ...x, pic: data && data[0] === "{" ? JSON.parse(data).pic : undefined })), visits, badForms: forms!.n, note, beat: Number(beat?.v ?? 0), clients, phones: subs!.n, ai: !!env.DEEPSEEK_API_KEY, vercel: !!env.VERCEL_TOKEN };
+  const jobs = s.jobs ? { going: (await one<{ n: number }>(env, "select count(*) n from jobs where state = 'going'"))!.n, say: (await one<{ say: string }>(env, "select say from jobs where state = 'going' limit 1"))?.say ?? "", fresh: await all(env, "select id, kind, say, result, url, done_at from jobs where state in ('done', 'yours', 'failed') and seen_at = 0 and done_at > ? order by id desc limit 5", now - DAY) } : null;
+  return { now, jobs, sites: sites.map((x) => ({ ...open(x), seen: by.find((v) => v.site_id === x.id)?.n ?? 0, day: checks.filter((c) => c.site_id === x.id).map((c) => [c.slot, c.ok, c.ms]) })), issues, unread: unread!.n, today: Object.fromEntries(counts.map((c) => [c.kind, c.n])), recent, waiting: waiting.map(({ data, ...x }) => ({ ...x, pic: data && data[0] === "{" ? JSON.parse(data).pic : undefined })), visits, badForms: forms!.n, note, beat: Number(beat?.v ?? 0), clients, phones: subs!.n, ai: !!env.DEEPSEEK_API_KEY, vercel: !!env.VERCEL_TOKEN };
 }
 async function site(env: Env, id: string) {
   const s = await one<Site>(env, "select * from sites where id = ?", id); if (!s) return null; const now = Date.now(), tz = (await settings(env)).tz;
@@ -119,6 +122,9 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET home": return ok(await home(env));
     case "GET lookouts": return ok(await lookouts(env));
     case "GET gone": return ok(await goneView(env));
+    case "GET jobs": { if (!id) return ok(await jobsView(env)); const j = await jobView(env, +id); return j ? ok({ job: j, now: Date.now() }) : bad("That job is gone.", 404); }
+    case "POST jobs": try { if (sub === "stop") { await stopJob(env, +id); return ok(); } if (sub === "now") { await run(env, "update jobs set from_at = 0, why = '' where id = ? and state = 'waiting'", +id); return ok(); } const k = KINDS[String(b.kind)]; if (!k || k.side) return bad("I don't know that kind of job."); return ok({ id: await startJob(env, { kind: String(b.kind), say: k.name }) }); } catch (e) { return bad((e as Error).message); }
+    case "GET brain": { const s = await settings(env), now = Date.now(), p = await purse(env, now); return ok({ now, code: (await one<{ n: number }>(env, "select count(*) n from checks where at >= ?", dayStart(now, s.tz)))!.n, ai: { used: p.used, cap: p.cap, on: !!env.DEEPSEEK_API_KEY }, builds: { ...(await buildsToday(env, now)), on: !!(env.CLAUDE_TASK_URL && env.CLAUDE_TASK_TOKEN && env.SITES_TOKEN && (await getMeta(env, "workshop"))) }, waiting: (await one<{ n: number }>(env, "select count(*) n from jobs where state = 'waiting'"))!.n, settings: { cap: s.cap, builds: s.builds, buildNight: s.buildNight, nightWork: s.nightWork, jobs: s.jobs } }); }
     case "GET waitlist": return ok({ list: await waiting(env) });
     case "POST waitlist": await run(env, sub === "delete" ? "delete from waitlist where id = ?" : "update waitlist set told_at = ? where id = ?", ...(sub === "delete" ? [+id] : [b.told ? Date.now() : 0, +id])); return ok();
     case "GET links": { const s = await one<Site>(env, "select * from sites where id = ?", id); return s ? ok({ links: await linked(env, s) }) : bad("That site is gone.", 404); }

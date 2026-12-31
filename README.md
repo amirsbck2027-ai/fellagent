@@ -87,6 +87,12 @@ Plain code does all the watching. DeepSeek is used once for each new kind of err
 
 A free UptimeRobot monitor is the faster second one. Its address is under **How I reach you**. When Fella doesn't answer, the app opens `/down`, a page saved on the phone that checks the sites by itself and shows how to go back a version.
 
+## Jobs, one purse, and which brain
+
+- **Jobs** (`worker/jobs.ts`) are work Fella does by himself, cut into parts of about a minute. Every part is saved, so a restart loses a minute. A part that fails twice is left out. A new kind of job is one object in `KINDS`.
+- **The purse** (`worker/locked/purse.ts`): before every question to the AI, the most it could cost is set aside in `ledger`, in one statement. If that doesn't fit in the day's limit, the question isn't asked. Work he does alone may use 70% of the day. Builds with Claude Code are counted too, two a day at first.
+- **Which brain** (`worker/route.ts`): plain code first, then DeepSeek, and Claude Code only for new sites, new kinds of app, and fixes that failed twice. Heavy work waits until 6 pm in Singapore, when DeepSeek costs half.
+
 ## Working on it
 
 ```sh
