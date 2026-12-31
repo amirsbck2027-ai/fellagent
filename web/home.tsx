@@ -1,6 +1,7 @@
 /** Home: the weather, what needs you, the day so far, and your sites as pictures. */
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { ChevronRight, CreditCard, Eye, MessageCircle, Play, Plus, Search, Settings, UserPlus } from "lucide-preact";
+import { Phone, ChevronRight, CreditCard, Eye, MessageCircle, Play, Plus, Search, Settings, UserPlus } from "lucide-preact";
+import { callHim } from "./call";
 import { ago, Btn, Count, Fav, go, IB, link, money, Page, Section, secs, Shot, useLoad, Wait, since } from "./kit";
 import { pushState } from "./device";
 import { hour, Sky } from "./sky";
@@ -38,7 +39,7 @@ export function Home() {
     if (push === "off" || push === "install") return <a class="need line" {...link("/alerts")}><Fella size={58} feel="call" /><span><b>Let me reach you</b><small>Turn on notifications</small></span><ChevronRight size={20} /></a>; return null;
   };
   const day = d.now ? new Date(d.now).getHours() : 9;
-  return <Page tab title="Home" right={<IB icon={Settings} label="Settings" onClick={() => go("/settings")} />} left={<IB icon={Search} label="Search" onClick={() => go("/find")} />} hero={<div class="sky"><Sky mood={mood} /><div class="say"><h1>{head}</h1><p>{sub}</p></div></div>}>
+  return <Page tab title="Home" right={<><IB icon={Phone} label="Call Fella" onClick={callHim} /><IB icon={Settings} label="Settings" onClick={() => go("/settings")} /></>} left={<IB icon={Search} label="Search" onClick={() => go("/find")} />} hero={<div class="sky"><Sky mood={mood} /><div class="say"><h1>{head}</h1><p>{sub}</p></div></div>}>
     {need()}
     {n > 0 && <div class="stats">{([[Eye, d.visits?.today ?? 0, "Visitors", "/visits"], [MessageCircle, d.today.message ?? 0, "Messages", "/inbox"], [UserPlus, d.today.signup ?? 0, "Sign-ups", "/activity"], [CreditCard, d.today.payment ?? 0, "Payments", "/activity"]] as const).map(([I, v, l, to]) => <a key={l} {...link(to)}><I size={20} strokeWidth={1.9} /><b><Count n={v} /></b><span>{l}</span></a>)}</div>}
     {n > 0 && <DayLine l={d.recent} now={d.now} />}

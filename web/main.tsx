@@ -15,13 +15,15 @@ import { Dock, LiveView, mood as feelOf } from "./screen";
 import { LiveBox, useLive, useNow } from "./live";
 import { Fella } from "./fella";
 import { watchKeyboard } from "./keys";
-import { AddHome, Brief, Find, Gone, LeadNew, LeadPage, Talk } from "./extras";
+import { AddHome, Brief, Find, Gone, LeadNew, LeadPage } from "./extras";
 import { ClientAsk } from "./client";
 import { FilesPage } from "./files";
 import { Logins } from "./logins";
 import { Did, Replay } from "./did";
 import { Forms, TaskNew, Tasks } from "./tasks";
 import { ClientEdit, ClientPage, Clients, Invoice } from "./clients";
+import { Call, Incoming } from "./call";
+import { FarSetup } from "./far";
 import { AlertsPage, CallSetup, PaySetup, SettingsPage } from "./settings";
 
 function Welcome({ me, done }: { me: { ready: boolean; passkeys: number }; done: () => void }) {
@@ -57,10 +59,10 @@ function App() {
   if (ask) return <><ClientAsk token={path.split("/")[2] ?? ""} /><Toasts /></>; if (off) return <Gone retry={load} />;
   if (!me) return null; if (!me.in) return <Welcome me={me} done={() => { set({ ...me, in: true }); load(); }} />;
   const [a, id, sub] = path.split("/").filter(Boolean), page =
-    !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? <Talk /> : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
+    !a ? <Home /> : a === "inbox" ? <Inbox /> : a === "activity" ? <Log /> : a === "sites" ? <Sites /> : a === "live" ? <LivePage /> : a === "alarm" ? <Alarm id={id} /> : a === "talk" ? <Call /> : a === "brief" ? <Brief /> : a === "find" ? <Find /> : a === "visits" ? <VisitsPage /> : a === "changed" ? <Changed id={id} /> : a === "request" ? <RequestPage id={id} /> : a === "invoice" ? <Invoice id={id} /> : a === "forms" ? <Forms /> : a === "lead" ? (id === "new" ? <LeadNew /> : <LeadPage id={id} />) : a === "ask" ? <Ask /> : a === "clients" ? <Clients /> : a === "issue" ? <IssuePage id={id} /> : a === "message" ? <MessagePage id={id} /> : a === "settings" ? (id === "pay" ? <PaySetup /> : id === "browser" ? <FarSetup /> : <SettingsPage />) : a === "alerts" ? (id === "call" ? <CallSetup /> : <AlertsPage />) : a === "files" ? <FilesPage /> : a === "did" ? (id ? <Replay id={id} /> : <Did />) : a === "tasks" ? (id === "new" ? <TaskNew /> : <Tasks />)
     : a === "site" ? (id === "new" ? <SiteNew /> : sub === "connect" ? <Connect id={id} /> : sub === "logins" ? <Logins id={id} /> : sub === "edit" ? <SiteEdit id={id} /> : <SitePage id={id} />) : a === "client" ? (id === "new" || sub === "edit" ? <ClientEdit id={id === "new" ? "" : id} /> : <ClientPage id={id} />) : <Home />;
   const full = ["live", "alarm", "talk", "brief"].includes(a ?? ""), bar = wide || !a || ["inbox", "ask", "sites", "clients"].includes(a);
-  return <LiveBox.Provider value={live}><div class={`in-app ${full ? "bare" : ""} ${bar && !full ? "tabbed" : ""}`}><div key={path}>{page}</div>{bar && (!full || wide) && a !== "talk" && a !== "brief" && <Tabs path={path} unread={unread} />}{!full && a !== "ask" && <Dock />}<Toasts /><Asker /></div></LiveBox.Provider>;
+  return <LiveBox.Provider value={live}><div class={`in-app ${full ? "bare" : ""} ${bar && !full ? "tabbed" : ""}`}><div key={path}>{page}</div>{bar && (!full || wide) && a !== "talk" && a !== "brief" && <Tabs path={path} unread={unread} />}{!full && a !== "ask" && <Dock />}<Toasts /><Asker /><Incoming /></div></LiveBox.Provider>;
 }
 watchKeyboard();
 render(<App />, document.getElementById("app")!);

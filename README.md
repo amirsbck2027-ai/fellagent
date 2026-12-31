@@ -16,6 +16,8 @@ In GitHub: **Settings > Secrets and variables > Actions > New repository secret*
 | `VERCEL_TOKEN` | Sees failed versions, and can go back to the one before | Optional |
 | `CODE_TOKEN` | Reads a site's code and suggests changes. A GitHub fine-grained token for only the repositories he may touch, with Contents and Pull requests set to Read and write | Optional |
 | `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM`, `CALL_TO` | A paid phone line, instead of the free Telegram calls below. The first three come from twilio.com, the last is my number, such as +6591234567 | Optional |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | The Telegram app that rings me. Typing them once in the app does the same | Optional |
+| `KERNEL_API_KEY` | The longer browser. Pasting it in **Settings > His browser** does the same | Optional |
 
 Notification keys, sign-in sessions and each site's keys are made by the app.
 
@@ -41,11 +43,19 @@ He opens sites in his own browser on Cloudflare, and I can watch or take over in
 
 No setup makes this risk-free. Give him accounts with only the access he needs, and use test accounts where you can.
 
-The browser is free for 10 minutes a day (`BROWSER_MINUTES` in `wrangler.jsonc`).
+Cloudflare's browser is free for 10 minutes a day (`BROWSER_MINUTES` in `wrangler.jsonc`). With a free [Kernel](https://www.kernel.sh/pricing) account connected, ordinary sites use Kernel's browser instead, and Fella stops at 75 hours a month so it stays inside the free credit. Sites that hold personal details, and PDFs, always stay on Cloudflare's.
+
+## Talking to Fella
+
+The phone button on Home and in the chat starts a call. I talk, he answers aloud, and I can cut in. He can work on a site while we talk, but a change still needs a tap on Yes: a spoken yes approves nothing.
+
+Hearing and speaking use Cloudflare's free daily AI allowance, not DeepSeek. The best voice comes first, then a plainer one, then the phone's own, so a call isn't cut off when the allowance ends. If hearing runs out, I type and he still speaks. Sound is turned into words and not stored. The words stay in the chat.
 
 ## Calls through Telegram
 
-Fella rings from his own Telegram account, which is free. Connect it in **Settings > Alerts > I call you**: the two keys come from [my.telegram.org](https://my.telegram.org/apps), signed in with that account's number. Everything typed there is encrypted with a key made from `OWNER_KEY`. He rings five minutes after a site goes down if nobody has opened the alert, three times at most for one problem and ten times a day in all. The ring is an alarm, with no voice.
+Fella rings from his own Telegram account, which is free. Connect it in **Settings > Alerts > I call you**: the two keys come from [my.telegram.org](https://my.telegram.org/apps), signed in with that account's number. Everything typed there is encrypted with a key made from `OWNER_KEY`. He rings five minutes after a site goes down if nobody has opened the alert, three times at most for one problem and ten times a day in all. Telegram only rings: its calls can't carry his voice from here, so he also sends a link that opens a talking call in the app. If the app is already open, he rings there first.
+
+The Telegram app keys are kept after the account is disconnected, so another account can be connected without them. Keep them out of the code: anyone holding them can act as this app.
 
 ## Clients
 

@@ -1,0 +1,75 @@
+/** A call with Fella: he hears you, answers aloud, works on your sites while you talk, and stops when you cut in. */
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Keyboard, Mic, MicOff, Phone, PhoneOff, ArrowUp } from "lucide-preact";
+import { api, back, Btn, go, toast, useLoad } from "./kit";
+import { Card } from "./card";
+import { Fella, type Feel } from "./fella";
+import { useNow } from "./live";
+import { Line, ringtone, warm, wav } from "./line";
+import { LiveCard, mood as doing } from "./screen";
+import { hour, Sky } from "./sky";
+
+type Phase = "ring" | "join" | "hear" | "you" | "think" | "talk" | "no" | "bye";
+const cut = (t: string) => { const l = t.replace(/\s*\n+\s*/g, " ").match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)|[.!?]+/g)?.map((x) => x.trim()).filter(Boolean) ?? [], out: string[] = []; for (const s of l) { if (out.length && (out[out.length - 1].length < 24 || s.length < 12)) out[out.length - 1] += ` ${s}`; else out.push(s); } return out.slice(0, 8); };
+const clock = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`, nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const SAY: Record<Phase, string> = { ring: "Fella is calling", join: "Connecting", hear: "Listening", you: "Listening", think: "Thinking", talk: "", no: "", bye: "Call ended" };
+
+export function Call() {
+  const q = new URLSearchParams(location.search), about = Number(q.get("about")) || 0, home = useLoad("home").d, { now } = useNow(), chat = useLoad("chat");
+  const [phase, setPhase] = useState<Phase>(about && !q.has("now") ? "ring" : "join"), [said, setSaid] = useState(""), [his, setHis] = useState(""), [sec, setSec] = useState(0), [mute, setMute] = useState(false), [type, setType] = useState(false), [text, setText] = useState(""), [card, setCard] = useState<number | null>(null), [why, setWhy] = useState(""), [deaf, setDeaf] = useState(false);
+  const el = useRef<HTMLDivElement>(null), box = useRef<HTMLInputElement>(null), S = useRef({ gen: 0, phase, mute: false, work: false, deaf: false, last: Date.now(), over: false }), line = useRef<Line | null>(null), st = S.current;
+  const to = (p: Phase) => { st.phase = p; if (["hear", "you", "talk"].includes(p)) st.last = Date.now(); setPhase(p); }, still = (g: number) => g === st.gen && !st.over;
+  const ears = () => { if (line.current) line.current.open = !st.mute && !st.deaf && !st.over && (["hear", "you", "talk"].includes(st.phase) || (st.phase === "think" && st.work)); };
+  /** Says something a sentence at a time. The next one is fetched while the first is playing. */
+  const say = async (t: string, g: number) => {
+    const l = cut(t), get = (s: string) => fetch("/api/voice/say", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: s }) }).then((r) => (r.headers.get("content-type")?.startsWith("audio/") ? r.arrayBuffer() : null)).catch(() => null); if (!l.length) return; let next = get(l[0]);
+    for (let i = 0; i < l.length && still(g); i++) { const a = await next; if (i + 1 < l.length) next = get(l[i + 1]); if (!still(g)) return; setHis(l[i]); to("talk"); ears(); try { if (a) await line.current!.play(a); else await line.current!.aloud(l[i]); } catch { if (still(g)) await line.current!.aloud(l[i]); } }
+  };
+  const rest = (g: number) => { if (!still(g)) return; to("hear"); ears(); };
+  const ask = async (t: string | null, g: number) => {
+    if (t !== null) { setSaid(t); setHis(""); setCard(null); if (/^(ok(ay)?[, .]*|thanks[, .]*|thank you[, .]*)*(bye|goodbye|hang up|that's all|talk later)\b/i.test(t)) { await say("Okay, bye.", g); return end(); } } to("think"); st.work = false; ears(); let told = 0;
+    try {
+      let r = await api("voice/talk", t === null ? {} : { text: t }); while (r.later && still(g)) { st.work = true; ears(); if (told % 3 === 0) { await say(told ? "Still on it." : "Let me have a look.", g); if (!still(g)) break; to("think"); ears(); } told++; r = await api("voice/talk", {}); } if (!still(g)) return; st.work = false;
+      if (r.card) { setCard(r.card); void chat.load(); } if (r.say) await say(r.say, g);
+    } catch (e) { if (still(g)) await say((e as Error).message, g); } rest(g);
+  };
+  const heard = async (p: Float32Array[]) => {
+    const g = ++st.gen, long = st.work; to("think"); st.work = long; ears();
+    try { const r: any = await fetch("/api/voice/hear", { method: "POST", headers: { "content-type": "audio/wav" }, body: wav(p) }).then((x) => x.json()); if (!still(g)) return; if (r.error) throw new Error(r.error); if (r.out) { st.deaf = true; setDeaf(true); setType(true); ears(); return rest(g); }
+      if (!r.text) return long ? void ask(null, g) : rest(g); await ask(r.text, g); } catch { if (still(g)) { setHis("I lost you for a second. Say that again?"); rest(g); } }
+  };
+  const begin = async () => {
+    warm(); to("join"); setWhy(""); line.current?.close(); const l = (line.current = new Line(() => { if (st.phase === "talk") { st.gen++; l.hush(); } to("you"); setHis(""); }, (p) => void heard(p)));
+    let ok = false; try { ok = await l.connect(); } catch (e) { if (st.over || l.dead) return; const n = (e as Error).name; setWhy(n === "NotAllowedError" ? "I can't hear you yet. Allow the microphone for this app, then try again." : n === "NotFoundError" ? "This device has no microphone. You can still type." : (e as Error).message); return to("no"); }
+    if (l.dead || st.over) return; if (!ok) return to("ring"); try { (navigator as any).wakeLock?.request("screen").catch(() => {}); } catch {} const g = ++st.gen; const r = await api("voice" + (about ? `?about=${about}` : "")).catch(() => ({ say: "Hi. What do you need?" })); if (about) void api(`issue/${about}/seen`, {}).catch(() => {}); if (still(g)) { await say(r.say, g); rest(g); }
+  };
+  const end = () => { if (st.over) return; st.over = true; st.gen++; line.current?.close(); setPhase("bye"); setTimeout(() => (history.length > 1 && !q.has("about") ? back() : go("/ask", true)), 900); };
+  useEffect(() => { document.title = "Call · Fella"; if (st.phase === "join") void begin(); return () => { st.over = true; st.gen++; line.current?.close(); }; }, []);
+  useEffect(() => { let raf = 0, v = 0; const f = () => { const l = line.current; if (l && el.current) { const x = Math.min(1, (st.phase === "talk" ? l.level() * 5 : st.phase === "hear" || st.phase === "you" ? l.mine * 7 : 0)); v += (x - v) * (x > v ? 0.5 : 0.16); el.current.style.setProperty("--lv", v.toFixed(3)); } raf = requestAnimationFrame(f); }; f(); return () => cancelAnimationFrame(raf); }, []);
+  const on = !["ring", "join", "no", "bye"].includes(phase); useEffect(() => { if (!on) return; const id = setInterval(() => { setSec((n) => n + 1); if (!st.mute && st.phase === "hear" && !st.deaf && Date.now() - st.last > 150000) { const g = ++st.gen; void say("I'll hang up now. Call me any time.", g).then(end); } }, 1000); return () => clearInterval(id); }, [on]);
+  useEffect(() => { const f = () => { if (!document.hidden && st.phase !== "ring") warm(); }; document.addEventListener("visibilitychange", f); return () => document.removeEventListener("visibilitychange", f); }, []);
+  useEffect(() => { if (type) box.current?.focus(); }, [type]);
+  const deal = card ? chat.d?.chat.findLast?.((c: any) => c.card?.id === card)?.card : null, tab = now.tabs.length > 0 && on, bad = home?.sites.some((s: any) => s.state === "down"), sky = bad ? "storm" : hour();
+  const feel: Feel = phase === "ring" ? "call" : phase === "no" ? "off" : phase === "bye" ? "wave" : phase === "think" || phase === "join" ? (st.work && doing(now) !== "rest" ? doing(now) : "think") : phase === "talk" ? "speak" : "listen";
+  const line1 = phase === "think" && now.busy && now.say && now.say !== "Thinking" ? now.say : phase === "hear" && mute ? "You're muted" : phase === "hear" && deaf ? "Type to me" : SAY[phase];
+  return <div class={`call1 is-${phase} ${tab ? "tabbed1" : ""} ${deal ? "dealt" : ""} ${type ? "typing1" : ""}`} ref={el}><div class="sky"><Sky mood={sky} quiet /></div>
+    <header><b>{phase === "ring" ? "Fella" : on ? "Fella" : ""}</b><span class="num">{on ? clock(sec) : ""}</span></header>
+    <div class="cbody"><div class="cface"><span class="puls" aria-hidden="true"><i /><i /><i /></span><Fella size={tab || deal ? 118 : 224} feel={feel} /></div>
+      {tab && !deal && <div class="cscreen"><LiveCard /></div>}
+      <div class="cwords" aria-live="polite">{said && phase !== "you" && on && <p class="cme">{said}</p>}<p class={`chis ${his.length > 80 && phase !== "think" ? "sm" : ""}`} key={his || line1}>{phase === "talk" && his ? his.split(" ").map((w, i) => <span key={i} style={{ "--i": i }}>{w} </span>) : phase === "no" ? why : phase === "hear" && his && !mute ? his : line1}</p>{on && phase === "hear" && his && !mute && !deaf && <p class="cst">Listening</p>}</div></div>
+    {deal && deal.state === "waiting" && <div class="csheet"><Card c={deal} then={async () => { const g = ++st.gen; line.current?.hush(); setCard(null); setHis(""); to("think"); const c = await api("chat").then((r) => r.chat.findLast?.((x: any) => x.card?.id === deal.id)?.card).catch(() => null); await say(c?.state === "no" ? "Okay, I won't." : c?.result || "Done.", g); rest(g); }} /></div>}
+    {type && on && <form class="ctype" onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (!t) return; setText(""); line.current?.hush(); const g = ++st.gen; void ask(t, g); }}><input ref={box} aria-label="Type to Fella" placeholder="Type to me" enterkeyhint="send" value={text} onInput={(e) => setText(e.currentTarget.value)} /><button aria-label="Send" disabled={!text.trim()} onPointerDown={(e) => e.preventDefault()}><ArrowUp size={22} /></button></form>}
+    {phase === "ring" ? <footer><Round red icon={PhoneOff} label="Not now" onClick={() => { st.over = true; go(about ? `/alarm/${about}` : "/", true); }} /><Round green icon={Phone} label="Answer" onClick={() => void begin()} /></footer>
+    : phase === "no" ? <footer class="col"><Btn kind="white" onClick={() => void begin()}>Try again</Btn><Btn kind="glassy" onClick={() => go("/ask", true)}>Type instead</Btn></footer>
+    : <footer><Round icon={mute ? MicOff : Mic} on={mute} label={mute ? "Unmute" : "Mute"} disabled={!on || deaf} onClick={() => { st.mute = !mute; setMute(!mute); ears(); }} /><Round red icon={PhoneOff} label="End" onClick={end} /><Round icon={Keyboard} on={type} label="Type" disabled={!on} onClick={() => setType(!type)} /></footer>}
+  </div>;
+}
+const Round = ({ icon: I, label, onClick, red, green, on, disabled }: { icon: any; label: string; onClick: () => void; red?: boolean; green?: boolean; on?: boolean; disabled?: boolean }) => <button class={`rnd ${red ? "red" : green ? "green" : on ? "on" : ""}`} aria-pressed={red || green ? undefined : !!on} disabled={disabled} onClick={onClick}><span><I size={28} strokeWidth={2} /></span>{label}</button>;
+export const callHim = () => { warm(); go("/talk"); };
+
+/** He rings here first when the app is already open. */
+export function Incoming() {
+  const { ring, quiet } = useNow(); useEffect(() => { if (!ring) return; const stop = ringtone(), id = setTimeout(quiet, 35000); return () => { stop(); clearTimeout(id); }; }, [ring]); if (!ring || location.pathname === "/talk") return null;
+  return <div class="call1 is-ring" role="alertdialog" aria-label="Fella is calling"><div class="sky"><Sky mood="storm" quiet /></div><header><b>Fella</b><span>is calling</span></header><div class="cbody"><div class="cface"><span class="puls" aria-hidden="true"><i /><i /><i /></span><Fella size={224} feel="call" /></div><div class="cwords"><p class="chis">{ring.say}</p></div></div>
+    <footer><Round red icon={PhoneOff} label="Not now" onClick={() => { quiet(); if (ring.issue) go(`/alarm/${ring.issue}`); }} /><Round green icon={Phone} label="Answer" onClick={() => { warm(); quiet(); go(`/talk?about=${ring.issue}&now=1`); }} /></footer></div>;
+}

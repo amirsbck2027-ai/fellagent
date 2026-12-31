@@ -1,6 +1,6 @@
 /** Fella himself. Two eyes, two hands and whatever he is holding, so you can tell what he's doing without reading. */
 import { useEffect, useRef, useState } from "preact/hooks";
-export type Feel = "rest" | "wave" | "think" | "read" | "work" | "happy" | "worry" | "listen" | "sleep" | "wow" | "call" | "rain" | "fix" | "carry" | "point" | "off";
+export type Feel = "rest" | "wave" | "think" | "read" | "work" | "happy" | "worry" | "listen" | "sleep" | "wow" | "call" | "rain" | "fix" | "carry" | "point" | "off" | "speak";
 const INK = "#16161a", RED = "#c8102e";
 const HOLD: Record<string, any> = {
   read: <g class="p-lens"><path d="M84 81l13 15" stroke={INK} stroke-width="7" stroke-linecap="round" /><circle cx="74" cy="67" r="17" fill="#d9effb" stroke={INK} stroke-width="5" /><rect class="big" x="67" y="54" width="14" height="27" rx="7" fill={INK} /><path d="M62 62q3-7 9-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" /></g>,
@@ -12,7 +12,7 @@ const HOLD: Record<string, any> = {
   off: <g><path d="M96 88q14 2 16 11" fill="none" stroke={INK} stroke-width="4" stroke-linecap="round" /><rect x="104" y="98" width="16" height="12" rx="3" fill={INK} /><path d="M108.5 110v6M115.5 110v6" stroke={INK} stroke-width="3" stroke-linecap="round" /></g>,
 };
 /** Where each hand rests. Left, then right. */
-const HANDS: Record<string, [number, number, number, number]> = { wave: [22, 84, 104, 44], think: [24, 86, 73, 97], read: [24, 86, 97, 96], work: [44, 102, 76, 102], happy: [17, 42, 103, 42], worry: [31, 80, 89, 80], call: [24, 88, 98, 74], rain: [23, 86, 98, 80], fix: [24, 86, 101, 82], carry: [35, 95, 85, 95], point: [24, 86, 108, 58], listen: [23, 87, 101, 50], sleep: [32, 98, 88, 98], off: [22, 88, 96, 88] };
+const HANDS: Record<string, [number, number, number, number]> = { wave: [22, 84, 104, 44], think: [24, 86, 73, 97], read: [24, 86, 97, 96], work: [44, 102, 76, 102], happy: [17, 42, 103, 42], worry: [31, 80, 89, 80], call: [24, 88, 98, 74], rain: [23, 86, 98, 80], fix: [24, 86, 101, 82], carry: [35, 95, 85, 95], point: [24, 86, 108, 58], listen: [23, 87, 101, 50], sleep: [32, 98, 88, 98], off: [22, 88, 96, 88], speak: [20, 78, 102, 70] };
 const Ball = ({ id }: { id: string }) => <radialGradient id={id} cx=".36" cy=".24" r=".95"><stop offset="0" stop-color="#fff" /><stop offset=".6" stop-color="#f4f1ea" /><stop offset="1" stop-color="#cdc9c4" /></radialGradient>;
 const BITS: [string, number, number][] = [["#8cc8f0", -34, -46], [RED, 30, -52], ["#2f9e5b", -52, -20], ["#dd9a2c", 52, -24], ["#8cc8f0", 10, -62], ["#dd9a2c", -14, -60]];
 
@@ -32,7 +32,7 @@ export function Fella({ feel = "rest", size = 96, onTap }: { feel?: Feel; size?:
       <circle cx="60" cy="64" r="39" fill="url(#fl)" />
       <g class="fe"><g class="fo"><rect class="fi l" x="44" y="52" width="9.5" height="21" rx="4.75" /><rect class="fi r" x="66.5" y="52" width="9.5" height="21" rx="4.75" /></g>
         <g class="fh" fill="none" stroke={INK} stroke-width="5.5" stroke-linecap="round"><path d="M42 67q7-11 14 0" /><path d="M64 67q7-11 14 0" /></g>
-        <path class="fs" d="M42 66q7 5 14 0" fill="none" stroke={INK} stroke-width="5" stroke-linecap="round" /></g>
+        <path class="fs" d="M42 66q7 5 14 0" fill="none" stroke={INK} stroke-width="5" stroke-linecap="round" />{now === "speak" && <ellipse class="mo" cx="60" cy="85" rx="7.5" ry="6" fill={INK} />}</g>
       {now !== "rain" && HOLD[now]}
       <g class="hl" style={{ transform: `translate(${h[0]}px, ${h[1]}px)` }}><circle r="8.5" fill="url(#fl)" /></g><g class="hr" style={{ transform: `translate(${h[2]}px, ${h[3]}px)` }}><circle r="8.5" fill="url(#fl)" /></g>
       {now === "worry" && <path class="drop" d="M97 34q8 11 0 15-8-4 0-15z" fill="#5fa9da" />}

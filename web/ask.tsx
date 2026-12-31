@@ -1,8 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ArrowUp, ChevronRight, FileSpreadsheet, Globe, Mic, Plus, ScanSearch, Square, Trash2, Users } from "lucide-preact";
+import { ArrowUp, ChevronRight, FileSpreadsheet, Globe, Phone, Plus, ScanSearch, Square, Trash2, Users } from "lucide-preact";
 import { api, go, IB, Page, Shot, sure, toast, useLoad, Wait } from "./kit";
 import { Card } from "./card";
+import { callHim } from "./call";
 import { Fella, type Feel } from "./fella";
 import { Chip, Files, upload, type F } from "./files";
 import { useNow } from "./live";
@@ -50,7 +51,7 @@ export function Ask() {
     <div class="ask">{tray.length > 0 && <div class="tray">{tray.map((f) => <Chip key={f.k} f={f} busy={f.busy} onDrop={() => setTray((t) => t.filter((x) => x.k !== f.k))} />)}</div>}{tray.length > 0 && <p class="note">DeepSeek reads what you attach. Leave out students' and customers' private details.</p>}
       <form onSubmit={(e) => { e.preventDefault(); send(text); }}>{d?.hands && <><input ref={file} type="file" multiple hidden onChange={(e) => { add(e.currentTarget.files ?? []); e.currentTarget.value = ""; }} /><button type="button" class="plus" aria-label="Attach a file" onClick={() => file.current?.click()}><Plus size={23} /></button></>}
         <textarea ref={box} rows={1} aria-label="Ask something" placeholder="Ask or tell me anything" enterkeyhint="send" value={text} onInput={(e) => setText(e.currentTarget.value)} onPaste={(e) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.length) { e.preventDefault(); add(f); } }} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(text); } }} />
-        {busy && d?.hands ? <button type="button" class="go stop" aria-label="Stop" onClick={() => live.send({ t: "stop" })}><Square size={16} fill="currentColor" /></button> : !text.trim() && !tray.length && d?.hands ? <button type="button" class="go mic" aria-label="Talk to Fella" onClick={() => go("/talk")}><Mic size={21} /></button> : <button class="go" aria-label="Send" disabled={(!text.trim() && !tray.length) || busy || up} onPointerDown={(e) => e.preventDefault()}><ArrowUp size={22} /></button>}</form></div>
+        {busy && d?.hands ? <button type="button" class="go stop" aria-label="Stop" onClick={() => live.send({ t: "stop" })}><Square size={16} fill="currentColor" /></button> : !text.trim() && !tray.length && d?.hands ? <button type="button" class="go mic" aria-label="Call Fella" onClick={callHim}><Phone size={20} /></button> : <button class="go" aria-label="Send" disabled={(!text.trim() && !tray.length) || busy || up} onPointerDown={(e) => e.preventDefault()}><ArrowUp size={22} /></button>}</form></div>
     {pick && d && <Opener d={d} close={() => setPick(false)} open={async (site, login) => { setPick(false); setMine(true); try { await api("open", { site, login }); } catch (e) { toast((e as Error).message); } setMine(false); }} />}
   </Page>;
 }

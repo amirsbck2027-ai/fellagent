@@ -1,5 +1,6 @@
 /** The part that never sleeps. Runs every minute from one cron trigger, in plain code. */
-import { tell, agent, ago, all, DAY, local, MIN, one, run, settings, type Env, type Site } from "./db";
+import { tell, agent, ago, all, DAY, local, meta, MIN, one, run, setMeta, settings, type Env, type Site } from "./db";
+import { oldVoice } from "./voice";
 import { chase, chasing } from "./calls";
 import { lateBills, nudges } from "./clients";
 import { plan } from "./forms";
@@ -100,7 +101,7 @@ async function prune(env: Env, now: number, tz: string) {
   await env.DB.batch([
     env.DB.prepare("delete from checks where at < ?").bind(now - 8 * DAY), env.DB.prepare("delete from days where day < ?").bind(local(now - 400 * DAY, tz).day), env.DB.prepare("delete from events where at < ? and kind not in ('message', 'payment')").bind(now - 180 * DAY), env.DB.prepare("delete from events where at < ?").bind(now - 400 * DAY),
     env.DB.prepare("update issues set state = 'fixed' where state = 'open' and kind in ('error', 'urgent') and last_at < ?").bind(now - 7 * DAY), env.DB.prepare("delete from issues where last_at < ?").bind(now - 180 * DAY), env.DB.prepare("delete from sessions where seen < ?").bind(now - 90 * DAY), env.DB.prepare("delete from challenges where exp < ?").bind(now), env.DB.prepare("delete from cache where at < ?").bind(now - 30 * DAY), env.DB.prepare("delete from chats where at < ?").bind(now - 60 * DAY), env.DB.prepare("delete from calls where at < ?").bind(now - 30 * DAY), env.DB.prepare("update actions set state = 'old' where state = 'waiting' and at < ?").bind(now - DAY), env.DB.prepare("update actions set data = '' where at < ?").bind(now - 60 * DAY), 
-  ]); if (env.AGENT) for (const f of [...(await all(env, "select id from files where at < ? and by <> 'pic' limit 40", now - 90 * DAY)), ...(await stalePics(env, now)).map((id) => ({ id }))]) await agent(env, `/file/${f.id}`, { method: "DELETE" }); await tidy(env, now);
+  ]); if (env.AGENT) for (const f of [...(await all(env, "select id from files where at < ? and by <> 'pic' limit 40", now - 90 * DAY)), ...(await stalePics(env, now)).map((id) => ({ id }))]) await agent(env, `/file/${f.id}`, { method: "DELETE" }); await oldVoice(env); await tidy(env, now);
 }
 /** Tasks the owner asked for at a set hour. One at a time, so each gets its turn within the hour. */
 async function routines(env: Env, t: { day: string; hour: number }, now: number) {
@@ -109,6 +110,7 @@ async function routines(env: Env, t: { day: string; hour: number }, now: number)
 }
 /** Once per version, tries the browser on this account and notes how it went, so Settings can say so. */
 const TRY = "2";
+async function tryVoice(env: Env) { const had = await meta(env, "voiceok"); if (had.startsWith("4|")) return; await setMeta(env, "voiceok", "4|trying"); await setMeta(env, "voiceok", `4|${await tell(env, "/voice").then((r) => r.text, (e) => `failed: ${e.message}`)}`); }
 async function tryBrowser(env: Env) { const had = (await one<{ v: string }>(env, "select v from meta where k = 'browser'"))?.v ?? ""; if (had.startsWith(`${TRY}|`)) return; await run(env, "insert or replace into meta (k, v) values ('browser', ?)", `${TRY}|trying`); const text = await tell(env, "/check").then((r) => r.text, (e) => `failed: ${e.message}`); await run(env, "insert or replace into meta (k, v) values ('browser', ?)", `${TRY}|${text}`); }
 /** Everything that happens in one minute. Each part fails on its own, so one bad site can't stop the rest. */
 export async function minute(env: Env, now = Date.now()) {
@@ -120,7 +122,7 @@ export async function minute(env: Env, now = Date.now()) {
   if (env.VERCEL_TOKEN && m % 3 === 0) for (const x of await all<Site>(env, "select * from sites where vercel_project <> '' order by id limit 6 offset ?", (Math.floor(m / 3) * 6) % Math.max(6, Math.ceil((await one<{ n: number }>(env, "select count(*) n from sites where vercel_project <> ''"))!.n / 6) * 6))) await safe(`deploy ${x.id}`, () => watchDeploy(env, x, now));
   if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
   if (m % 5 === 0) await safe("silence", () => silence(env, now));
-  if (env.AGENT) await safe("routines", () => routines(env, t, now)); if (env.AGENT && m % 5 === 1) await safe("browser", () => tryBrowser(env));
+  if (env.AGENT) await safe("routines", () => routines(env, t, now)); if (env.AGENT && m % 5 === 1) await safe("browser", () => tryBrowser(env)); if (env.AGENT && env.AI && m % 5 === 2) await safe("voice", () => tryVoice(env));
   await safe("flush", () => flush(env, now));
   if (s.summary && t.hour === s.summaryHour && t.minute < 10 && !(await one(env, "select 1 from summaries where day = ?", t.day))) await safe("summary", () => summary(env, t.day, now));
   if (t.hour === 10 && t.minute === 0) await safe("renewals", () => renewals(env, t.day, now));

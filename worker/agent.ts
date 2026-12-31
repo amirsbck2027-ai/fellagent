@@ -8,6 +8,8 @@ import { siteNamed, Web, type Plan } from "./web";
 import { saw } from "./looks";
 import { began, formDone } from "./forms";
 import { phone } from "./ring";
+import { farKey, farTry } from "./far";
+import { tryVoice } from "./voice";
 import type { Login } from "./vault";
 import type { Seen } from "./page";
 
@@ -32,7 +34,7 @@ export class Agent {
   private eyes(): any[] { return this.ctx.getWebSockets(); }
   private tell(x: object) { const s = JSON.stringify(x); for (const w of this.eyes()) try { w.send(s); } catch {} }
   private show(tab: number, d: string) { this.pic = JSON.stringify({ t: "pic", tab, d }); clearTimeout(this.due); const go = () => { this.sent = Date.now(); for (const w of this.eyes()) try { w.send(this.pic); } catch {} }, gap = Date.now() - this.sent; if (gap > 140) go(); else this.due = setTimeout(go, 140 - gap); }
-  async view() { return { t: "state", busy: this.busy, say: this.say, steps: this.steps, tabs: this.web.view(), on: this.web.on, left: await this.web.left() }; }
+  async view() { return { t: "state", busy: this.busy, say: this.say, steps: this.steps, tabs: this.web.view(), on: this.web.on, left: await this.web.left(), roomy: !!(await farKey(this.env)) }; }
   private async state() { if (this.eyes().length) this.tell(await this.view()); }
 
   async fetch(req: Request): Promise<Response> {
@@ -50,6 +52,10 @@ export class Agent {
       if (a === "look") return ok(await this.look(b));
       if (a === "keep") return ok({ id: await this.keepPic(un64(b.d), "") });
       if (a === "tele") return ok(await phone(this.env, this.ctx.storage, b));
+      if (a === "talk") return ok(await this.talk(b));
+      if (a === "ring") { this.tell({ t: "ring", issue: Number(b.issue) || 0, say: short(b.say, 200), site: short(b.site, 80) }); return ok({ here: this.eyes().length }); }
+      if (a === "far") { await farTry(this.env, String(b.key ?? "")); return ok(); }
+      if (a === "voice") return ok({ text: await tryVoice(this.env) });
       if (a === "check") return ok({ text: await this.check() });
       return new Response("no", { status: 404 });
     } catch (e) { console.error("agent", a, String((e as Error).stack ?? e)); return Response.json({ error: short((e as Error).message, 300) }, { status: 400 }); }
@@ -67,10 +73,19 @@ export class Agent {
   async alarm() { if (this.busy) return this.ctx.storage.setAlarm(Date.now() + 45000); if (await this.ctx.storage.get("job")) { await this.ctx.storage.delete("job"); await prepare(this.env); await run(this.env, "insert into chats (role, text, at, free) values ('fella', 'I got cut off in the middle of that. Ask me again and I''ll start over.', ?, 1)", Date.now()); this.tell({ t: "done" }); } }
 
   /** One piece of work, from the owner's message to the answer. */
-  private async job(b: { q: string; said?: number; files?: string[]; hidden?: boolean; routine?: number; keep?: string[] }) {
+  private async job(b: { q: string; said?: number; files?: string[]; hidden?: boolean; routine?: number; keep?: string[]; aloud?: boolean }): Promise<string> {
     this.busy = this.web.busy = true; this.halt = false; this.say = "Thinking"; this.steps = []; this.out = b.keep ?? []; this.card = null; this.trail = b.routine ? [] : null; await this.ctx.storage.put("job", 1); await this.ctx.storage.setAlarm(Date.now() + 45000); void this.state(); let text = "";
-    try { text = await chat(this.env, b.q, { said: b.said, files: b.files, hidden: b.hidden || !!b.routine, hands: this.hands() }); if (b.routine || !this.eyes().length) await send(this.env, { title: this.card ? "Waiting for your yes" : b.routine ? "I did what you set up" : "Fella", body: short(text, 160), url: "/ask", tag: "answer" }); } catch (e) { console.error("job", String((e as Error).stack ?? e)); }
-    finally { if (b.routine) await run(this.env, "update routines set last = ?, path = ? where id = ?", Date.now(), JSON.stringify(this.trail ?? []), b.routine).catch(() => {}); this.trail = null; this.busy = this.web.busy = false; this.say = ""; this.steps = []; await this.ctx.storage.delete("job"); await this.ctx.storage.deleteAlarm(); this.tell({ t: "done" }); void this.state(); }
+    try { text = await chat(this.env, b.q, { said: b.said, files: b.files, hidden: b.hidden || !!b.routine, aloud: b.aloud, hands: this.hands() }); if (b.routine || (!b.aloud && !this.eyes().length)) await send(this.env, { title: this.card ? "Waiting for your yes" : b.routine ? "I did what you set up" : "Fella", body: short(text, 160), url: "/ask", tag: "answer" }); } catch (e) { console.error("job", String((e as Error).stack ?? e)); }
+    finally { if (b.routine) await run(this.env, "update routines set last = ?, path = ? where id = ?", Date.now(), JSON.stringify(this.trail ?? []), b.routine).catch(() => {}); this.trail = null; this.busy = this.web.busy = false; this.say = ""; this.steps = []; await this.ctx.storage.delete("job"); await this.ctx.storage.deleteAlarm(); this.tell({ t: "done" }); void this.state(); } return text;
+  }
+  private turn: Promise<string> | null = null; private since = 0;
+  /** One turn of a call. Long work is answered in pieces, so the line never goes quiet for good. */
+  private async talk(b: { text?: string }): Promise<object> {
+    const q = short(b.text, 1500);
+    if (q) { if (this.busy) { if (/\b(stop|cancel|never ?mind|forget it|wait)\b/i.test(q)) { this.halt = true; return { say: "Okay, I'll drop it." }; } return { say: "I'm still on the last thing. Say stop if you want me to drop it.", busy: true }; }
+      const said = (await run(this.env, "insert into chats (role, text, at) values ('me', ?, ?)", q, Date.now())).meta.last_row_id; this.since = Number(said); this.turn = this.job({ q, said, aloud: true }); }
+    if (!this.turn) return { say: "" }; const t = await Promise.race([this.turn.then((x) => x || "Something went wrong on my side. Try again."), new Promise<null>((r) => setTimeout(() => r(null), 20000))]); if (t === null) return { later: true, step: this.say };
+    const c = (await one(this.env, "select a.id from chats c join actions a on a.id = c.action_id where c.role = 'fella' and a.state = 'waiting' and c.id > ? order by c.id desc limit 1", this.since))?.id ?? null; return { say: t, card: c };
   }
   private trail: string[] | null = null;
   private async mark(t: any) { if (this.trail && this.trail.length < 5 && this.web.canRead(t)) await this.web.photo(t, 55).then((d) => this.keepPic(un64(d), "")).then((id) => { this.trail?.push(id); }).catch(() => {}); }
@@ -131,14 +146,14 @@ export class Agent {
   private looking = false;
   /** Small jobs for the browser that nobody asked for just now: pictures after an update, and the nightly form test. They wait if the owner needs the browser. */
   private async look(b: { site: string; why: string; ref: number }): Promise<{ later?: boolean }> {
-    const w = this.web, site = await one<any>(this.env, "select * from sites where id = ?", b.site); if (!site || !(await settings(this.env)).hands) return {}; if (this.busy || this.looking || w.view().length || (await w.left()) < (b.why === "issue" ? 60 : 200)) return { later: true };
+    const w = this.web, site = await one<any>(this.env, "select * from sites where id = ?", b.site); if (!site || !(await settings(this.env)).hands) return {}; if (this.busy || this.looking || w.view().length || (await w.left(site.private ? false : undefined)) < (b.why === "issue" ? 60 : 200)) return { later: true };
     this.looking = true; try {
       if (b.why === "form") { const f = await one(this.env, "select code from forms where site_id = ?", site.id); if (f?.code) { await began(this.env, site.id); await formDone(this.env, site, await w.tryForm(site, f.code)); } return {}; }
       if (b.why === "issue") {
         const i = await one(this.env, "select * from issues where id = ?", b.ref); if (!i || i.state !== "open") return {}; let path = ""; if (!site.private && i.kind === "error") try { const u = new URL(i.place || "/", site.url); if (u.host === new URL(site.url).host) path = u.pathname; } catch {}
         const p = await w.peek(site, path, false), id = await this.keepPic(un64(p.pic), ""); await run(this.env, "update issues set pic = ?, good = ? where id = ?", id, path.length < 2 ? site.pic : "", i.id); return {};
       }
-      const p = await w.peek(site, "", true); if (p.code >= 400) return { later: true }; const old = site.pic ? await this.load(site.pic) : null, apart = old ? await w.apart(b64(old.data), p.pic).catch(() => 0) : 0, id = token(10).replace(/-/g, "_"), pic = await this.keepPic(un64(p.pic), "-p", id); await this.keepPic(un64(p.wide), "-l", id); await saw(this.env, site, { pic, full: await this.keepPic(un64(p.full), "-f", id), words: p.words, apart }); return {};
+      const p = await w.peek(site, "", true); if (p.code >= 400) return { later: true }; const old = site.pic ? await this.load(site.pic) : null, apart = old ? await w.apart(b64(old.data), p.pic, !!site.private).catch(() => 0) : 0, id = token(10).replace(/-/g, "_"), pic = await this.keepPic(un64(p.pic), "-p", id); await this.keepPic(un64(p.wide), "-l", id); await saw(this.env, site, { pic, full: await this.keepPic(un64(p.full), "-f", id), words: p.words, apart }); return {};
     } finally { this.looking = false; }
   }
 

@@ -11,6 +11,8 @@ export interface Env {
   CDP?: () => Promise<{ ws: any; close(): Promise<unknown> }>;
   LIMIT_ASK?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   CODE_TOKEN?: string; TWILIO_SID?: string; TWILIO_TOKEN?: string; TWILIO_FROM?: string; CALL_TO?: string;
+  /** The app keys from my.telegram.org and the longer browser. Both can be typed in Settings instead. */
+  TELEGRAM_API_ID?: string; TELEGRAM_API_HASH?: string; KERNEL_API_KEY?: string;
 }
 export const agent = (env: Env, path: string, init?: RequestInit) => env.AGENT!.get(env.AGENT!.idFromName("fella")).fetch(new Request(`https://agent${path}`, init));
 /** A plain-worded reason from the durable object, fit to show the owner. */
@@ -23,8 +25,8 @@ export type Site = {
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
   pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas" };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -59,6 +61,8 @@ const LATER = [
   `create table if not exists logins (id text primary key, site_id text not null, role text not null, box text not null, url text not null default '', safe integer not null default 0, made integer not null default 0, state text not null default 'new', at integer not null, used_at integer not null default 0)`,
   `create table if not exists calls (id text primary key, issue_id integer, say text not null, tries integer not null default 0, state text not null default 'waiting', next_at integer not null, at integer not null)`,
   `create table if not exists routines (id integer primary key, say text not null, hour integer not null, days text not null default '', active integer not null default 1, last_day text not null default '')`,
+  // Version 4: the longer browser.
+  `alter table usage add column far integer not null default 0`,
   // Version 3: pictures, visitors, requests from clients, bills, leads and the nightly form test.
   `alter table sites add column pic text not null default ''`, `alter table sites add column full text not null default ''`, `alter table sites add column tag text not null default ''`,
   `alter table issues add column pic text not null default ''`, `alter table issues add column good text not null default ''`,
@@ -75,7 +79,7 @@ const LATER = [
   `create table if not exists leads (id text primary key, name text not null, who text not null default '', phone text not null default '', note text not null default '', stage text not null default 'ask', at integer not null, next_at integer not null default 0)`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "3";
+const VERSION = "4";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
