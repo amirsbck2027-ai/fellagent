@@ -172,3 +172,7 @@ a.xmk { display: block; text-decoration: none; }
 .xvs .fr { display: block; width: 100%; padding: 0; border-radius: 22px; overflow: hidden; border: 1px solid var(--ln); background: #fff; } .xs button.sq { padding: 0; } .xs .x1 { margin-right: -8px; }
 @media (min-width: 900px) { .xhor .xfoot { max-width: 520px; margin-inline: auto; } .xhor .t0.sm1 { text-align: center; } .showf { left: calc(50% - 250px); } }
 .tog:disabled { opacity: .4; }
+.xfoot button.cap1 { display: block; width: 100%; min-height: 44px; margin: 6px 0 -4px; border: 0; background: none; color: #fff; font: 600 16px/22px var(--f); cursor: pointer; }
+.pay { text-align: right; font: 600 16px/20px var(--f); white-space: nowrap; } .pay small { display: block; font: 400 13px/17px var(--f); color: var(--mu); }
+.do3 span small { display: block; font: 400 14px/19px var(--f); color: var(--mu); margin-top: 1px; }
+.pay.mu { font-weight: 500; font-size: 15px; } .pay.no { color: var(--err); }

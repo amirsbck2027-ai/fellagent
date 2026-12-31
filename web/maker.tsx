@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ArrowRight, CalendarCheck, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, CreditCard, Eye, FileText, Image as ImageI, ImageOff, Images, KeyRound, Languages, Link2, Lock, MapPin, MessageCircle, Mic, Pencil, Plus, Send, Shapes, ShieldCheck, ShieldX, ShoppingBag, Smartphone, Tag, TextCursorInput, Type, UserRoundX, Users, Utensils, X } from "lucide-preact";
 import { api, back, Btn, copy, Field, go, IB, Page, refresh, Sheet, sure, toast, useLoad, Wait, type Ic } from "./kit";
 import { Fella } from "./fella";
+import { BuildPage, Connect, Next } from "./build";
 import { Edit, Looks, Said, Show, Versions } from "./draft";
 import { upload } from "./files";
 import { Line, warm, wav } from "./line";
@@ -146,10 +147,10 @@ const SendB = ({ on }: { on: () => Promise<void> }) => { const [w, set] = useSta
 /* Which screen a website is on */
 /** Opens the step it is on in place of the bare address, so going back never lands on the same page twice. */
 const Onward = ({ to }: { to: string }) => { useEffect(() => go(to, true), [to]); return <Page title="Website"><Wait /></Page>; };
-const HOME: Record<string, string> = { reading: "read", facts: "facts", photos: "photos", allow: "allow", parts: "parts", look: "looks", draft: "show" };
+const HOME: Record<string, string> = { reading: "read", facts: "facts", photos: "photos", allow: "allow", parts: "parts", look: "looks", draft: "show", build: "build" };
 export function MakePage({ id, step }: { id: string; step: string }) {
   const { d, err, load } = useLoad(`make/${id}`, 5000); if (!d) return err && /off/.test(err) ? <Off /> : <Page title="Website"><Wait err={err} /></Page>; const at = step || HOME[d.make.state] || "looks", p = { v: d, load }; if (!step) return <Onward to={`/make/${id}/${at}`} />;
-  return at === "read" ? <Reading {...p} /> : at === "facts" ? <FactsPage {...p} /> : at === "photos" ? <Photos {...p} /> : at === "allow" ? <Allow {...p} /> : at === "parts" ? <Parts {...p} /> : at === "show" ? <Show {...p} /> : at === "edit" ? <Edit {...p} /> : at === "versions" ? <Versions {...p} /> : at === "said" ? <Said {...p} /> : <Looks {...p} />;
+  return at === "read" ? <Reading {...p} /> : at === "facts" ? <FactsPage {...p} /> : at === "photos" ? <Photos {...p} /> : at === "allow" ? <Allow {...p} /> : at === "parts" ? <Parts {...p} /> : at === "show" ? <Show {...p} /> : at === "edit" ? <Edit {...p} /> : at === "next" ? <Next {...p} /> : at === "build" ? <BuildPage {...p} /> : at === "connect" ? <Connect {...p} /> : at === "versions" ? <Versions {...p} /> : at === "said" ? <Said {...p} /> : <Looks {...p} />;
 }
 export function MakeBanner({ first }: { first?: boolean }) { return <a class="xmk" href="/make" onClick={(e) => { e.preventDefault(); go("/make"); }}><b>Make a website</b><p>{first ? "Start with someone you know. A cousin's shop, your barber." : "Paste their links. I'll do the first draft."}</p><Fella size={118} feel="point" /></a>; }
 const SAY1: Record<string, string> = { reading: "Reading", facts: "Check the facts", photos: "Pick photos", allow: "Ask them", parts: "Choose what it does", look: "Pick a look", ready: "Ready to build", build: "Building", draft: "Only you can see it", live: "Live" };

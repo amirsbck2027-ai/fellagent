@@ -3,7 +3,7 @@ export interface Env {
   DB: any; ASSETS: { fetch(r: Request): Promise<Response> };
   LIMIT_IN?: { limit(o: { key: string }): Promise<{ success: boolean }> }; LIMIT_LOGIN?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string; /** Where drafts are shown. Empty until the owner has said yes to that address. */ SITES_URL?: string;
-  /** Making websites. The first two start one scheduled task in Claude Code and can do nothing else. */ CLAUDE_TASK_URL?: string; CLAUDE_TASK_TOKEN?: string; /** Reaches the client sites' repositories only, never this one. */ SITES_TOKEN?: string; CLOUDFLARE_SITES_TOKEN?: string; CLOUDFLARE_SITES_ACCOUNT?: string; VERCEL_SITES_TOKEN?: string; VERCEL_SITES_TEAM?: string; SITES_WORKSHOP?: string;
+  /** Making websites. The first two start one scheduled task in Claude Code and can do nothing else. */ CLAUDE_TASK_URL?: string; CLAUDE_TASK_TOKEN?: string; /** Reaches the client sites' repositories only, never this one. */ SITES_TOKEN?: string; CLOUDFLARE_SITES_TOKEN?: string; CLOUDFLARE_SITES_ACCOUNT?: string; VERCEL_SITES_TOKEN?: string; VERCEL_SITES_TEAM?: string; /** Stand-ins, on one's own computer only. */ LOCAL_APIS?: string;
   /** Fella's own computer: one durable object that keeps files and drives the browser. */
   AGENT?: { idFromName(n: string): any; get(id: any): { fetch(r: Request | string, i?: RequestInit): Promise<Response> } }; BROWSER?: { fetch(r: string, i?: RequestInit): Promise<Response> }; AI?: any; BROWSER_MINUTES?: string;
   /** Tests stand in for Telegram here. */
@@ -74,6 +74,8 @@ const LATER = [
   `create table if not exists shares (make_id text primary key, token text not null unique, code text not null, ends_at integer not null, fails integer not null default 0, locked_until integer not null default 0, opens integer not null default 0, opened_at integer not null default 0, off integer not null default 0)`,
   `create table if not exists peeks (id text primary key, make_id text not null, who text not null, version integer not null default 0, ends_at integer not null)`,
   `create table if not exists said (id integer primary key, make_id text not null, say text not null, part text not null default '', state text not null default 'new', at integer not null)`,
+  // Version 8: what a build was asked and given, and how a website goes live.
+  `alter table builds add column say text not null default ''`, `alter table builds add column given text not null default ''`, `alter table builds add column n integer not null default 0`, `alter table makes add column going text not null default ''`,
   // Version 5: people who want to try the app.
   `create table if not exists waitlist (id integer primary key, name text not null, email text not null unique, site text not null default '', at integer not null, told_at integer not null default 0)`,
   // Version 4: the longer browser.
@@ -95,7 +97,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "7";
+const VERSION = "8";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
@@ -120,6 +122,7 @@ export async function settings(env: Env): Promise<Settings> { const v = await on
 export type Me = { name: string; paynow: string; ring: string };
 export async function owner(env: Env): Promise<Me> { const v = await one<{ v: string }>(env, "select v from meta where k = 'me'"); return { name: "", paynow: "", ring: "", ...(v ? JSON.parse(v.v) : {}) }; }
 export const meta = async (env: Env, k: string) => (await one<{ v: string }>(env, "select v from meta where k = ?", k))?.v ?? "";
+export const getMeta = async (env: Env, k: string) => (await one<{ v: string }>(env, "select v from meta where k = ?", k))?.v;
 export const setMeta = (env: Env, k: string, v: string) => run(env, "insert or replace into meta (k, v) values (?, ?)", k, v);
 /** A Singapore number without its country code gets one. */
 export const intl = (s: unknown) => { const d = String(s ?? "").replace(/\D/g, ""); return d.length === 8 ? `65${d}` : d.length >= 9 && d.length <= 15 ? d : ""; };
