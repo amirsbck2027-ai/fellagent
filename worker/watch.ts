@@ -122,11 +122,11 @@ export async function minute(env: Env, now = Date.now()) {
   const s = await settings(env), t = local(now, s.tz), m = Math.floor(now / MIN), safe = (name: string, p: () => Promise<unknown>) => p().catch((e) => console.error(name, String(e)));
   await run(env, "insert or replace into meta (k, v) values ('beat', ?)", String(now));
   // Free plan: 50 outside requests a minute. Twelve sites (24 at most) leaves room for the rest.
-  const due = await all<Site>(env, "select * from sites where last_at = 0 or fails = 1 or last_at <= ? - every * 60000 + 20000 order by last_at limit 12", now);
+  const due = await all<Site>(env, "select * from sites where off = 0 and (last_at = 0 or fails = 1 or last_at <= ? - every * 60000 + 20000) order by last_at limit 12", now);
   await Promise.all(due.map((x) => safe(`check ${x.id}`, () => check(env, x, s.tz, now))));
   if (env.VERCEL_TOKEN && m % 3 === 0) for (const x of await all<Site>(env, "select * from sites where vercel_project <> '' order by id limit 6 offset ?", (Math.floor(m / 3) * 6) % Math.max(6, Math.ceil((await one<{ n: number }>(env, "select count(*) n from sites where vercel_project <> ''"))!.n / 6) * 6))) await safe(`deploy ${x.id}`, () => watchDeploy(env, x, now));
   if (env.CODE_TOKEN && m % 5 === 4) for (const x of await all<Site>(env, "select * from sites where vercel_project = '' and repo <> '' order by id limit 5")) await safe(`deploy ${x.id}`, () => watchDeploy(env, x, now, runs));
-  if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
+  if (m % 10 === 0) { const x = await one<Site>(env, "select * from sites where off = 0 and facts_at < ? order by facts_at limit 1", now - DAY); if (x) await safe(`facts ${x.id}`, () => facts(env, x, now)); }
   if (m % 5 === 0) await safe("silence", () => silence(env, now));
   if (env.AGENT) await safe("routines", () => routines(env, t, now)); if (env.AGENT && m % 5 === 1) await safe("browser", () => tryBrowser(env)); if (env.AGENT) await safe("checkup", () => checkup(env)); await safe("own", async () => { const s = await own(env); if (s) await run(env, "update sites set heard_at = ? where id = ?", now, s.id); }); if (env.AGENT && env.AI && m % 5 === 2) await safe("voice", () => tryVoice(env));
   if (s.maker) await safe("maker", () => makerMinute(env, now));

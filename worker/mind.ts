@@ -9,7 +9,7 @@ export const tidy = (t: string) => t.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#
 export async function briefing(env: Env, now: number): Promise<string> {
   const tz = (await settings(env)).tz, l = local(now, tz), from = dayStart(now, tz), rel = (t: number) => { const m = Math.max(0, Math.round((now - t) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; }, first = (t: string) => /^[^.!?\n]{4,160}[.!?]?/.exec(scrub(t))?.[0] ?? "";
   const [sites, probs, mail, owed, acts, today, seen, asks, jobs] = await Promise.all([
-    all<Site & { client: string }>(env, "select s.*, c.name client from sites s left join clients c on c.id = s.client_id order by s.name limit 25"),
+    all<Site & { client: string }>(env, "select s.*, c.name client from sites s left join clients c on c.id = s.client_id where s.off = 0 order by s.name limit 25"),
     all(env, "select i.*, s.name site, s.private from issues i join sites s on s.id = i.site_id where i.state = 'open' order by i.last_at desc limit 8"),
     all(env, "select e.*, s.name site, s.private from events e join sites s on s.id = e.site_id where e.kind in ('message', 'urgent') and e.read = 0 order by e.at desc limit 6"),
     all(env, "select name, price, renews, paid from clients where price > 0 order by paid, price desc limit 20"), all(env, "select say from actions where state = 'waiting' order by id desc limit 4"),

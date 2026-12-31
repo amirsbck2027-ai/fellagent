@@ -2,9 +2,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ArrowRight, CalendarCheck, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, CreditCard, Eye, FileText, Image as ImageI, ImageOff, Images, KeyRound, Languages, Link2, Lock, MapPin, MessageCircle, Mic, Pencil, Plus, Send, Shapes, ShieldCheck, ShieldX, ShoppingBag, Smartphone, Tag, TextCursorInput, Type, UserRoundX, Users, Utensils, X } from "lucide-preact";
-import { api, back, Btn, copy, Field, go, IB, Page, refresh, Sheet, sure, toast, useLoad, Wait, type Ic } from "./kit";
+import { api, back, Btn, copy, Field, go, IB, Page, refresh, Row, Sheet, sure, toast, useLoad, Wait, type Ic } from "./kit";
 import { Fella } from "./fella";
 import { BuildPage, Connect, Next } from "./build";
+import { GoLive } from "./golive";
 import { Edit, Looks, Said, Show, Versions } from "./draft";
 import { upload } from "./files";
 import { Line, warm, wav } from "./line";
@@ -147,12 +148,14 @@ const SendB = ({ on }: { on: () => Promise<void> }) => { const [w, set] = useSta
 /* Which screen a website is on */
 /** Opens the step it is on in place of the bare address, so going back never lands on the same page twice. */
 const Onward = ({ to }: { to: string }) => { useEffect(() => go(to, true), [to]); return <Page title="Website"><Wait /></Page>; };
-const HOME: Record<string, string> = { reading: "read", facts: "facts", photos: "photos", allow: "allow", parts: "parts", look: "looks", draft: "show", build: "build" };
+const HOME: Record<string, string> = { reading: "read", facts: "facts", photos: "photos", allow: "allow", parts: "parts", look: "looks", draft: "show", build: "build", live: "live" };
 export function MakePage({ id, step }: { id: string; step: string }) {
   const { d, err, load } = useLoad(`make/${id}`, 5000); if (!d) return err && /off/.test(err) ? <Off /> : <Page title="Website"><Wait err={err} /></Page>; const at = step || HOME[d.make.state] || "looks", p = { v: d, load }; if (!step) return <Onward to={`/make/${id}/${at}`} />;
-  return at === "read" ? <Reading {...p} /> : at === "facts" ? <FactsPage {...p} /> : at === "photos" ? <Photos {...p} /> : at === "allow" ? <Allow {...p} /> : at === "parts" ? <Parts {...p} /> : at === "show" ? <Show {...p} /> : at === "edit" ? <Edit {...p} /> : at === "next" ? <Next {...p} /> : at === "build" ? <BuildPage {...p} /> : at === "connect" ? <Connect {...p} /> : at === "versions" ? <Versions {...p} /> : at === "said" ? <Said {...p} /> : <Looks {...p} />;
+  return at === "read" ? <Reading {...p} /> : at === "facts" ? <FactsPage {...p} /> : at === "photos" ? <Photos {...p} /> : at === "allow" ? <Allow {...p} /> : at === "parts" ? <Parts {...p} /> : at === "show" ? <Show {...p} /> : at === "edit" ? <Edit {...p} /> : at === "next" ? <Next {...p} /> : at === "build" ? <BuildPage {...p} /> : at === "live" ? <GoLive {...p} /> : at === "connect" ? <Connect {...p} /> : at === "versions" ? <Versions {...p} /> : at === "said" ? <Said {...p} /> : <Looks {...p} />;
 }
 export function MakeBanner({ first }: { first?: boolean }) { return <a class="xmk" href="/make" onClick={(e) => { e.preventDefault(); go("/make"); }}><b>Make a website</b><p>{first ? "Start with someone you know. A cousin's shop, your barber." : "Paste their links. I'll do the first draft."}</p><Fella size={118} feel="point" /></a>; }
 const SAY1: Record<string, string> = { reading: "Reading", facts: "Check the facts", photos: "Pick photos", allow: "Ask them", parts: "Choose what it does", look: "Pick a look", ready: "Ready to build", build: "Building", draft: "Only you can see it", live: "Live" };
-export function MakeCells() { const { d } = useLoad("makes"); if (!d?.on) return null; return <>{d.makes.filter((m: any) => m.state !== "live").map((m: any) => <a key={m.id} class="cell" href={`/make/${m.id}`} onClick={(e) => { e.preventDefault(); go(`/make/${m.id}`); }}><span class="shotp">{m.pic || m.photo ? <img src={`/api/file/${m.pic || `${m.photo}-m`}`} alt="" loading="lazy" decoding="async" /> : <b>{(m.name || "N")[0]}</b>}<em class="draft">{m.state === "build" ? "Building" : m.gone_at ? "Deleted" : "Draft"}</em></span><span class="nm">{m.name || "New website"}</span><small>{SAY1[m.state]}</small></a>)}</>; }
+export function MakeCells() { const { d } = useLoad("makes"); if (!d?.on) return null; return <>{d.makes.filter((m: any) => m.state !== "live" || m.up === "off").map((m: any) => <a key={m.id} class="cell" href={`/make/${m.id}`} onClick={(e) => { e.preventDefault(); go(`/make/${m.id}`); }}><span class="shotp">{m.pic || m.photo ? <img src={`/api/file/${m.pic || `${m.photo}-m`}`} alt="" loading="lazy" decoding="async" /> : <b>{(m.name || "N")[0]}</b>}<em class="draft">{m.state === "build" ? "Building" : m.up === "off" ? "Closed" : m.gone_at ? "Deleted" : "Draft"}</em></span><span class="nm">{m.name || "New website"}</span><small>{m.up === "off" ? "Taken down" : SAY1[m.state]}</small></a>)}</>; }
+/** On a site's own page, the way back to where it was made. */
+export function MadeRow({ site }: { site: string }) { const { d } = useLoad("makes"), m = d?.on && d.makes.find((x: any) => x.site_id === site); return m ? <Row icon={Shapes} title="Change this website" sub="Menu, words, photos and versions" to={`/make/${m.id}/show`} /> : null; }
 export const useMaker = () => !!useLoad("makes").d?.on;

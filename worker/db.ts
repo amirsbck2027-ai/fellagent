@@ -3,7 +3,7 @@ export interface Env {
   DB: any; ASSETS: { fetch(r: Request): Promise<Response> };
   LIMIT_IN?: { limit(o: { key: string }): Promise<{ success: boolean }> }; LIMIT_LOGIN?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   OWNER_KEY?: string; DEEPSEEK_API_KEY?: string; VERCEL_TOKEN?: string; AI_MODEL?: string; AI_URL?: string; APP_URL?: string; /** Where drafts are shown. Empty until the owner has said yes to that address. */ SITES_URL?: string;
-  /** Making websites. The first two start one scheduled task in Claude Code and can do nothing else. */ CLAUDE_TASK_URL?: string; CLAUDE_TASK_TOKEN?: string; /** Reaches the client sites' repositories only, never this one. */ SITES_TOKEN?: string; CLOUDFLARE_SITES_TOKEN?: string; CLOUDFLARE_SITES_ACCOUNT?: string; VERCEL_SITES_TOKEN?: string; VERCEL_SITES_TEAM?: string; /** Stand-ins, on one's own computer only. */ LOCAL_APIS?: string;
+  /** Making websites. The first two start one scheduled task in Claude Code and can do nothing else. */ CLAUDE_TASK_URL?: string; CLAUDE_TASK_TOKEN?: string; /** Reaches the client sites' repositories only, never this one. */ SITES_TOKEN?: string; CLOUDFLARE_SITES_TOKEN?: string; CLOUDFLARE_SITES_ACCOUNT?: string; VERCEL_SITES_TOKEN?: string; VERCEL_SITES_TEAM?: string; /** Stand-ins, on one's own computer only. */ LOCAL_APIS?: string; LOCAL_SITES?: string;
   /** Fella's own computer: one durable object that keeps files and drives the browser. */
   AGENT?: { idFromName(n: string): any; get(id: any): { fetch(r: Request | string, i?: RequestInit): Promise<Response> } }; BROWSER?: { fetch(r: string, i?: RequestInit): Promise<Response> }; AI?: any; BROWSER_MINUTES?: string;
   /** Tests stand in for Telegram here. */
@@ -24,7 +24,7 @@ export type Site = {
   id: string; name: string; url: string; private: number; level: "all" | "important" | "down" | "off"; muted_until: number; every: number; keyword: string; extra_url: string; link: string;
   vercel_project: string; vercel_team: string; secret: string; pubkey: string; state: "new" | "up" | "slow" | "down"; fails: number; slows: number; slow_ms: number;
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
-  pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number;
+  pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number; /** Taken down on purpose. */ off: number;
 };
 export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean };
 export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false };
@@ -76,6 +76,8 @@ const LATER = [
   `create table if not exists said (id integer primary key, make_id text not null, say text not null, part text not null default '', state text not null default 'new', at integer not null)`,
   // Version 8: what a build was asked and given, and how a website goes live.
   `alter table builds add column say text not null default ''`, `alter table builds add column given text not null default ''`, `alter table builds add column n integer not null default 0`, `alter table makes add column going text not null default ''`,
+  // Version 9: a website that went live, and a site that was taken down on purpose, so nobody is woken for it.
+  `alter table makes add column up text not null default ''`, `alter table sites add column off integer not null default 0`,
   // Version 5: people who want to try the app.
   `create table if not exists waitlist (id integer primary key, name text not null, email text not null unique, site text not null default '', at integer not null, told_at integer not null default 0)`,
   // Version 4: the longer browser.
@@ -97,7 +99,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "8";
+const VERSION = "9";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

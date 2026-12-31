@@ -3,9 +3,10 @@ import { askJson, Stop } from "./ai";
 import { agent, all, MIN, one, run, short, tell, token, type Env } from "./db";
 import { buildsOf, home, keepCode, links, planText, settle, setWorkshop, start } from "./build";
 import { change, draftView, goBack, keepIt, looks, peek, pick, restyle, share } from "./drafts";
+import { again, approve, bringBack, goLive, setHost, takeDown } from "./live";
 import { cleanJpeg, openPage, address, picKind, readHtml, Shut, takeOrders, type Page } from "./links";
 
-export type Make = { id: string; name: string; state: string; facts: string; parts: string; want: string; look: string; allow: string; plan: string; spent: number; cap: number; version: number; live: number; host: string; address: string; repo: string; site_id: string; client_id: string; gone_at: number; at: number; created_at: number };
+export type Make = { id: string; name: string; state: string; facts: string; parts: string; want: string; look: string; allow: string; plan: string; spent: number; cap: number; version: number; live: number; host: string; address: string; repo: string; site_id: string; client_id: string; gone_at: number; at: number; created_at: number; /** How its live version is doing. */ up: string };
 export type Source = { id: number; make_id: string; kind: "link" | "photo" | "file" | "words"; ref: string; title: string; sub: string; state: "wait" | "reading" | "ok" | "no" | "wall" | "locked"; why: string; orders: string; facts: string; at: number };
 export type Fact = { v: string; from: number; ok?: boolean; /** What another place says. */ other?: { v: string; from: number }[] };
 export type Item = { name: string; price: string; note: string; from: number };
@@ -110,7 +111,7 @@ export async function split(env: Env, m: Make, want: string) { await room(env, m
 
 /* What the app shows and asks for */
 const STEPS = ["reading", "facts", "photos", "allow", "parts", "look", "ready", "build", "draft", "live"];
-export async function makes(env: Env) { return (await all<Make & { pic: string }>(env, "select m.*, (select pic from versions v where v.make_id = m.id and v.n = m.version) pic, (select id from make_pics p where p.make_id = m.id and p.used = 1 order by p.at limit 1) photo from makes m where gone_at = 0 or gone_at > ? order by created_at desc", Date.now() - 30 * 24 * 60 * MIN)).map(({ facts, plan, allow, want, ...x }: any) => x); }
+export async function makes(env: Env) { return (await all<Make & { pic: string }>(env, "select m.*, (select pic from versions v where v.make_id = m.id and v.n = m.version) pic, (select id from make_pics p where p.make_id = m.id and p.used = 1 order by p.at limit 1) photo from makes m where gone_at = 0 or gone_at > ? order by created_at desc", Date.now() - 30 * 24 * 60 * MIN)).map(({ facts, plan, allow, want, up, ...x }: any) => ({ ...x, up: up ? JSON.parse(up).state : "" })); }
 export async function view(env: Env, id: string) {
   const m = await make(env, id); if (!m) return null; const [sources, pics] = await Promise.all([all<Source>(env, "select * from sources where make_id = ? order by id", id), all(env, "select * from make_pics where make_id = ? order by used desc, at", id)]);
   return { ...(await draftView(env, id)), builds: await buildsOf(env, id), claude: await links(env), make: { ...m, facts: factsOf(m), parts: m.parts ? JSON.parse(m.parts) : [], plan: m.plan ? JSON.parse(m.plan) : null, allow: m.allow ? JSON.parse(m.allow) : null, look: m.look ? JSON.parse(m.look) : null }, sources: sources.map(({ facts, ref, ...s }) => ({ ...s, ref: s.kind === "link" ? ref : "", orders: s.orders ? JSON.parse(s.orders) : [] })), pics };
@@ -147,10 +148,16 @@ export async function makerPost(env: Env, id: string, sub: string, b: any): Prom
     case "built": await settle(env, m, b); return {};
     case "plan": return { text: await planText(env, m) };
     case "repo": return home(env, m, b);
+    case "host": return setHost(env, m, b);
+    case "approve": return approve(env, m, b);
+    case "golive": return goLive(env, m, b);
+    case "recheck": return again(env, m);
+    case "down": return takeDown(env, m, b);
+    case "up": return bringBack(env, m, b);
     case "heard": await run(env, "update said set state = 'done' where make_id = ? and id = ?", id, +b.said); return {};
     case "cap": await touch(env, id, { cap: Math.min(20e6, Math.max(m.cap, m.spent + Math.round(Math.min(5, Math.max(0.05, Number(b.more) || 0)) * 1e6))) }); return {};
   }
   throw new Error("Nothing here.");
 }
 /** From the minute clock: something that was cut off while it was reading starts again. */
-export async function makerMinute(env: Env, now = Date.now()) { await run(env, "update sources set state = 'wait' where state = 'reading' and at < ?", now - 4 * MIN); if (env.AGENT && (await one(env, "select 1 from builds where state in ('asked', 'open', 'quiet', 'unsure') limit 1"))) await tell(env, "/maker", { do: "watch", now }); for (const x of await all<{ make_id: string }>(env, "select distinct make_id from sources where state = 'wait' and at < ? limit 2", now - MIN)) await wake(env, x.make_id); }
+export async function makerMinute(env: Env, now = Date.now()) { await run(env, "update sources set state = 'wait' where state = 'reading' and at < ?", now - 4 * MIN); if (env.AGENT && (await one(env, `select 1 from builds where state in ('asked', 'open', 'quiet', 'unsure') union all select 1 from makes where up like '%"state":"checking"%' or up like '%"state":"going"%' limit 1`))) await tell(env, "/maker", { do: "watch", now }); for (const x of await all<{ make_id: string }>(env, "select distinct make_id from sources where state = 'wait' and at < ? limit 2", now - MIN)) await wake(env, x.make_id); }

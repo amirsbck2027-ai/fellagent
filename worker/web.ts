@@ -166,6 +166,13 @@ export class Web {
       await this.cdp!.send("Network.enable", {}, t.ses).catch(() => {}); t.bad = 0; t.write = true; await this.js(t, "fill", code); await wait(300); await this.js(t, "go"); await this.calm(t, 12000); return t.bad || "sent";
     } finally { t.write = false; await this.close(t.id); }
   }
+  /** One marked error, one marked visit and one marked message, sent by a site's own page just as a visitor's would be. */
+  async tryLive(site: Site, code: string, form: boolean): Promise<"sent" | "none" | "hard" | number> {
+    const t = await this.open(site, null, "", false, true); try {
+      t.write = true; await this.cdp!.send("Runtime.evaluate", { expression: `(async()=>{for(let i=0;i<50&&typeof window.fella!=="function";i++)await new Promise((r)=>setTimeout(r,100));if(typeof window.fella!=="function")return false;await window.fella("error",{title:${JSON.stringify(code)},place:"/"});await window.fella("visit",{from:${JSON.stringify(code)}});return true})()`, awaitPromise: true, returnByValue: true }, t.ses, 15000);
+      if (!form) return "none"; const f = await this.js(t, "form"); if (!f.ok) return "none"; if (f.hard) return "hard"; await this.cdp!.send("Network.enable", {}, t.ses).catch(() => {}); t.bad = 0; await this.js(t, "fill", code); await wait(300); await this.js(t, "go"); await this.calm(t, 12000); return t.bad || "sent";
+    } finally { t.write = false; await this.close(t.id); }
+  }
   /** Where the things in a plan sit in the picture just taken, in percent. */
   async pins(t: Tab, steps: Step[]): Promise<(number[] | null)[]> { return this.js(t, "where", steps.map((s) => s.i)); }
   /** Prints a page Fella wrote. It has no scripts and can't load anything from outside. */

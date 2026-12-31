@@ -8,7 +8,7 @@ export const MARK = /FELLA-TEST-[A-Z0-9]{8}/;
 /** Lines up tonight's tests. Nothing runs unless the owner switched it on. */
 export async function plan(env: Env, now: number, force = false) {
   const s = await settings(env); if (!s.forms || !env.AGENT) return; const day = local(now, s.tz).day;
-  for (const x of await all(env, `select s.id from sites s left join forms f on f.site_id = s.id where s.private = 0 and s.heard_at > 0 and s.state <> 'down' and (f.day is null or f.day <> ? or ?) limit 20`, day, force ? 1 : 0)) {
+  for (const x of await all(env, `select s.id from sites s left join forms f on f.site_id = s.id where s.off = 0 and s.private = 0 and s.heard_at > 0 and s.state <> 'down' and (f.day is null or f.day <> ? or ?) limit 20`, day, force ? 1 : 0)) {
     await run(env, "insert into forms (site_id, code, day) values (?1, ?2, ?3) on conflict (site_id) do update set code = ?2, day = ?3", x.id, `FELLA-TEST-${token(12).toUpperCase().replace(/[^A-Z0-9]/g, "X").slice(0, 8)}`, day); await queue(env, x.id, "form", 0, now);
   }
 }

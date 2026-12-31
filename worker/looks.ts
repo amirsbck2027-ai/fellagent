@@ -25,7 +25,7 @@ export async function pictures(env: Env, now = Date.now()) {
   await run(env, "update shots set tries = tries + 1, at = ? where id = ?", now + (x.tries + 1) * 10 * 60000, x.id); const r = await tell(env, "/look", { site: site.id, why: x.why, ref: x.ref }); if (r.later) await run(env, "update shots set tries = tries - 1, at = ? where id = ?", now + 5 * 60000, x.id); else await run(env, "delete from shots where id = ?", x.id);
 }
 /** Once a night, a picture of every site that didn't get one today. */
-export async function nightly(env: Env, day: string, now: number) { for (const s of await all(env, "select id from sites where id not in (select site_id from looks where day = ? and at > ?) limit 24", day, now - 20 * HOUR)) await queue(env, s.id, "look", 0, now); }
+export async function nightly(env: Env, day: string, now: number) { for (const s of await all(env, "select id from sites where off = 0 and id not in (select site_id from looks where day = ? and at > ?) limit 24", day, now - 20 * HOUR)) await queue(env, s.id, "look", 0, now); }
 /** Pictures nothing points at any more. */
 export async function stalePics(env: Env, now: number): Promise<string[]> {
   await run(env, "delete from looks where at < ? and id not in (select max(id) from looks group by site_id)", now - 45 * DAY);

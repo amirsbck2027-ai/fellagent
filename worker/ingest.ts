@@ -4,6 +4,7 @@ import { chase } from "./calls";
 import { notify } from "./notify";
 import { explain } from "./ai";
 import { arrived } from "./forms";
+import { cameBack } from "./live";
 import { queue } from "./looks";
 import { visit } from "./visits";
 export const KINDS = { error: ["App error", "important"], message: ["New message", "normal"], signup: ["New sign-up", "normal"], form: ["Form sent", "normal"], payment: ["Payment", "normal"], urgent: ["Needs help now", "critical"], note: ["Note", "normal"] } as const satisfies Record<string, readonly [string, Level]>;
@@ -71,6 +72,7 @@ export async function ingest(req: Request, env: Env, siteId: string, later: (p: 
     if (url.searchParams.get("k") !== site.pubkey || origin !== new URL(site.url).origin) return say(401, "Wrong key or address.");
   }
   let body: any; try { body = JSON.parse(text); } catch { return say(400, "That isn't JSON."); }
+  if (!signed && body?.kind === "visit" && (await cameBack(env, site.id, "visit", body.from, now))) return say(200);
   if (!signed && body?.kind === "visit") { await hear(env, site.id, "web", now); await visit(env, site, req, body, (await settings(env)).tz, now); if (now - site.heard_at > 10 * MIN) await run(env, "update sites set heard_at = ? where id = ?", now, site.id); return say(200); }
   await hear(env, site.id, signed ? (body?.beat ? "db" : "server") : "web", now);
   const list = (Array.isArray(body?.events) ? body.events : body?.kind ? [body] : []).slice(0, signed ? 25 : 5);
@@ -79,7 +81,7 @@ export async function ingest(req: Request, env: Env, siteId: string, later: (p: 
     await run(env, "update sites set web_day = ?, web_n = ?, heard_at = ? where id = ?", day, used + Math.max(1, list.length), now, site.id);
   } else await run(env, "update sites set heard_at = ?1, beat_at = case when ?2 then ?1 else beat_at end where id = ?3", now, body?.beat ? 1 : 0, site.id);
   const batch = signed ? short(body?.batch, 60) || req.headers.get("x-fella-sign")!.slice(0, 40) : null;
-  for (let i = 0; i < list.length; i++) { const s = clean(list[i], site, now); if (s && ["message", "form"].includes(s.kind) && (await arrived(env, site.id, `${s.body} ${s.title} ${s.who}`, now))) continue; if (s && (signed || BROWSER.includes(s.kind))) await record(env, site, signed ? s : { ...s, n: 1, at: now }, batch && `${batch}:${i}`, now, later); }
+  for (let i = 0; i < list.length; i++) { const s = clean(list[i], site, now); if (s && ["message", "form"].includes(s.kind) && (await arrived(env, site.id, `${s.body} ${s.title} ${s.who}`, now))) continue; if (!signed && s?.kind === "error" && (await cameBack(env, site.id, "error", s.title, now))) continue; if (s && (signed || BROWSER.includes(s.kind))) await record(env, site, signed ? s : { ...s, n: 1, at: now }, batch && `${batch}:${i}`, now, later); }
   if (signed && body?.beat) await settle(env, site.id, "silent");
   return say(200);
 }

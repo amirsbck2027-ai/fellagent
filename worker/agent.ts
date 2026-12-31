@@ -4,6 +4,7 @@ import { code, makeFix, planFix, putLive, type Fix } from "./code";
 import { all, bytes, one, plural, prepare, run, scrub, settings, short, token, type Env, type Site } from "./db";
 import { csv, docx, ext, MIME, page, xlsx, zip } from "./make";
 import { watchBuilds } from "./build";
+import { watchLive, type Tester } from "./live";
 import { makerPost, readAll as readFor, type Desk } from "./maker";
 import { send } from "./push";
 import { siteNamed, Web, type Asleep, type Plan } from "./web";
@@ -65,7 +66,7 @@ export class Agent {
       if (a === "open") { const s = await siteNamed(this.env, b.site), l = b.login ? await one<Login>(this.env, "select * from logins where id = ? and site_id = ?", b.login, s?.id) : null; if (!s || (b.login && !l)) throw new Error("That site or login is gone."); if (this.busy) throw new Error("I'm in the middle of something. Tap stop first."); await this.web.open(s, l, String(b.path ?? ""), !!b.wide); return ok(); }
       if (a === "off") { this.halt = true; await this.web.end(); if (b.drop) for (const w of this.eyes()) try { w.close(4001, "signed out"); } catch {} return ok(); }
       if (a === "look") return ok(await this.look(b));
-      if (a === "maker") { /* Work with big files, or with many steps, has more room here than in the app's own door. */ if (b.do === "post") return ok(await makerPost(this.env, String(b.id ?? ""), String(b.sub ?? ""), b.b ?? {})); if (b.do === "watch") { if (!this.watching) { this.watching = true; try { await watchBuilds(this.env, Number(b.now) || Date.now()); } finally { this.watching = false; } } return ok(); } if (b.do === "read") { const id = String(b.id); if (!this.reading.has(id)) { this.reading.add(id); void readFor(this.env, id, this.desk()).catch((e) => console.error("maker", String(e))).finally(() => { this.reading.delete(id); this.tell({ t: "make", id }); }); } return ok(); } if (b.do === "person") { const f = await this.load(String(b.file)); return ok({ n: f ? await this.desk().person(f.data) : -1 }); } }
+      if (a === "maker") { /* Work with big files, or with many steps, has more room here than in the app's own door. */ if (b.do === "post") return ok(await makerPost(this.env, String(b.id ?? ""), String(b.sub ?? ""), b.b ?? {})); if (b.do === "watch") { if (!this.watching) { this.watching = true; try { await watchBuilds(this.env, Number(b.now) || Date.now()); const s = await settings(this.env); await watchLive(this.env, this.tester(), s.tz, s.hands, Number(b.now) || Date.now()); } finally { this.watching = false; } } return ok(); } if (b.do === "read") { const id = String(b.id); if (!this.reading.has(id)) { this.reading.add(id); void readFor(this.env, id, this.desk()).catch((e) => console.error("maker", String(e))).finally(() => { this.reading.delete(id); this.tell({ t: "make", id }); }); } return ok(); } if (b.do === "person") { const f = await this.load(String(b.file)); return ok({ n: f ? await this.desk().person(f.data) : -1 }); } }
       if (a === "keep") return ok({ id: await this.keepPic(un64(b.d), "") });
       if (a === "tele") return ok(await phone(this.env, this.ctx.storage, b));
       if (a === "talk") return ok(await this.talk(b));
@@ -196,6 +197,8 @@ export class Agent {
   private reading = new Set<string>();
   /** What making a website needs from this computer. It can look at strangers' pages and read files, and nothing else. */
   private watching = false;
+  /** Marked tests for a site he made. They wait if the owner needs the browser. */
+  private tester(): Tester { return { test: async (site, code, form) => { const w = this.web; if (this.busy || this.looking || w.tabs.length || (await w.left(undefined)) < 60) return null; this.looking = true; try { return { form: await w.tryLive(site, code, form) }; } finally { this.looking = false; } } }; }
   private desk(): Desk { return { glance: async (u) => { if (this.busy) throw new Error("busy"); return this.web.glance(u); }, words: async (id) => { const f = await one(this.env, "select * from files where id = ? and ready = 1", id); return f ? this.words(f) : ""; },
     put: async (d, name, type, by) => { const id = token(12); await run(this.env, "insert into files (id, name, type, size, by, at) values (?, ?, ?, 0, ?, ?)", id, name, type, by, Date.now()); await this.store(id, new Blob([d as BlobPart]).stream() as any); return id; },
     // Looks for people, so nobody's face is used without asking. -1 means it couldn't be checked.
