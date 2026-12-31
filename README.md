@@ -93,6 +93,11 @@ A free UptimeRobot monitor is the faster second one. Its address is under **How 
 - **The purse** (`worker/locked/purse.ts`): before every question to the AI, the most it could cost is set aside in `ledger`, in one statement. If that doesn't fit in the day's limit, the question isn't asked. Work he does alone may use 70% of the day. Builds with Claude Code are counted too, two a day at first.
 - **Which brain** (`worker/route.ts`): plain code first, then DeepSeek, and Claude Code only for new sites, new kinds of app, and fixes that failed twice. Heavy work waits until 6 pm in Singapore, when DeepSeek costs half.
 
+## Reaching him from other apps
+
+- **Telegram** (`worker/bot.ts`): a bot of the owner's own. Its key is locked with `OWNER_KEY`. It hears one person, paired with a six-digit code, and never answers anyone else. It can answer from records, take links, photos and voice, keep a lead, and start or stop a job. Anything that goes live, sends, pays, deletes or shows a login opens the app instead. Customers' names and words, and sites with personal details, are never mentioned there.
+- **The drop box** (`worker/drops.ts`): `POST /api/drop` with the header `x-fella-key`. An iPhone Shortcut uses it. The key can only put something in, 30 an hour, and only its hash is kept. Nothing happens with a drop until the owner says what it's for.
+
 ## Working on it
 
 ```sh

@@ -26,8 +26,8 @@ export type Site = {
   last_at: number; last_ms: number; last_code: number; last_error: string; down_since: number; heard_at: number; beat_at: number; cert_at: number; domain_at: number; facts_at: number; deploy_id: string; deploy_state: string; deploy_at: number;
   pic: string; full: string; tag: string; web_day: string; web_n: number; repo: string; client_id: string | null; created_at: number; /** Taken down on purpose. */ off: number;
 };
-export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean };
-export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: false, builds: 2, buildNight: false, nightWork: true };
+export type Settings = { tz: string; quiet: boolean; quietFrom: number; quietTo: number; summary: boolean; summaryHour: number; cap: number; autoExplain: boolean; hands: boolean; calls: string; nag: boolean; forms: boolean; voice: string; /** The website maker. */ maker: boolean; /** Work he does by himself, in the background. */ jobs: boolean; /** Builds a day from the owner's Claude plan. */ builds: number; /** May use one build a night without asking first. */ buildNight: boolean; /** Heavy work waits for the cheap hours. */ nightWork: boolean; /** Telegram and the Share button. */ reach: boolean };
+export const DEFAULTS: Settings = { tz: "Asia/Singapore", quiet: false, quietFrom: 23, quietTo: 7, summary: true, summaryHour: 9, cap: 0.1, autoExplain: true, hands: true, calls: "all", nag: true, forms: false, voice: "arcas", maker: false, jobs: true, builds: 2, buildNight: false, nightWork: true, reach: false };
 
 export const SCHEMA = [
   `create table if not exists meta (k text primary key, v text not null)`,
@@ -86,6 +86,9 @@ const LATER = [
   `create index if not exists parts_job on parts (job_id)`,
   `create table if not exists ledger (id integer primary key, job_id integer not null default 0, kind text not null, day text not null, held integer not null default 0, spent integer not null default 0, at integer not null)`,
   `create index if not exists ledger_day on ledger (day, kind)`, `create index if not exists ledger_job on ledger (job_id)`,
+  // Version 12: what the owner sends in from other apps, and the buttons in Telegram.
+  `create table if not exists drops (id integer primary key, kind text not null, ref text not null, note text not null default '', via text not null default 'share', at integer not null, state text not null default 'new')`,
+  `create table if not exists taps (id integer primary key, word text not null, what text not null, at integer not null, used integer not null default 0)`, `create table if not exists ups (id integer primary key, at integer not null)`,
   // Version 5: people who want to try the app.
   `create table if not exists waitlist (id integer primary key, name text not null, email text not null unique, site text not null default '', at integer not null, told_at integer not null default 0)`,
   // Version 4: the longer browser.
@@ -107,7 +110,7 @@ const LATER = [
   `create table if not exists notes (id integer primary key, text text not null, at integer not null)`, `alter table chats add column refs text not null default ''`, `alter table chats add column next text not null default ''`,
   `create table if not exists forms (site_id text primary key, code text not null default '', state text not null default '', why text not null default '', at integer not null default 0, ms integer not null default 0, day text not null default '')`,
 ];
-const VERSION = "11";
+const VERSION = "12";
 let ready: Promise<void> | null = null;
 export async function build(env: Env) {
   await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));

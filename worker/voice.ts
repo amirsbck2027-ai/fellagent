@@ -12,8 +12,8 @@ export const oldVoice = (env: Env) => run(env, "delete from meta where k like 'v
 const b64 = (d: Uint8Array) => { let s = ""; for (let i = 0; i < d.length; i += 32768) s += String.fromCharCode(...d.subarray(i, i + 32768)); return btoa(s); };
 
 /** What the owner said. Empty when it was only noise, null when the free allowance is used up. */
-export async function hear(env: Env, wav: Uint8Array): Promise<string | null> {
-  if (!env.AI || (await spent(env)) >= MOST) return null; const secs = Math.max(1, (wav.length - 44) / 32000), names = (await all<{ name: string }>(env, "select name from sites limit 12")).map((s) => s.name);
+export async function hear(env: Env, wav: Uint8Array, long = 0): Promise<string | null> {
+  if (!env.AI || (await spent(env)) >= MOST) return null; const secs = long || Math.max(1, (wav.length - 44) / 32000), names = (await all<{ name: string }>(env, "select name from sites limit 12")).map((s) => s.name);
   let r: any; try { r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: b64(wav), language: "en", vad_filter: true, condition_on_previous_text: false, initial_prompt: `A call with Fella about ${names.join(", ") || "websites"}.` }); } catch (e) { console.error("hear", String(e).slice(0, 200)); return null; }
   await spend(env, (secs / 60) * 46.63); const t = short(r?.text, 1500), seg: any[] = r?.segments ?? [];
   // With nothing to hear, the model makes up small polite phrases.

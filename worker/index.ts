@@ -23,6 +23,8 @@ import { report } from "./report";
 import { answerCard, needYes, settle } from "./locked/cards";
 import { saveSettings } from "./locked/settings";
 import { up } from "./up";
+import { botApi, botCode, botView, connect, disconnect } from "./bot";
+import { asSource, binDrop, drop, dropApi, dropKeyAt, drops, endDropKey, newDropKey, setDrop } from "./drops";
 import { jobsView, jobView, KINDS, startJob, stopJob } from "./jobs";
 import { buildsToday, purse } from "./locked/purse";
 import { goneView, lookouts } from "./lookout";
@@ -66,7 +68,7 @@ async function home(env: Env) {
     all(env, "select site_id, at / 1800000 slot, min(ok) ok, max(ms) ms from checks where at > ? group by site_id, slot", now - DAY), all(env, "select id, type, say, data from actions where state = 'waiting' and at > ? order by id desc limit 3", now - DAY), one(env, "select day, text from summaries order by day desc limit 1"), one<{ v: string }>(env, "select v from meta where k = 'beat'"), all(env, "select id, name, price, cycle, paid, renews from clients order by name"), one<{ n: number }>(env, "select count(*) n from subs"), visitors(env, s.tz, undefined, now), all(env, "select site_id, n from visits where day = ? and what = 'all'", local(now, s.tz).day), one<{ n: number }>(env, "select count(*) n from forms where state = 'bad'"),
   ]);
   const jobs = s.jobs ? { going: (await one<{ n: number }>(env, "select count(*) n from jobs where state = 'going'"))!.n, say: (await one<{ say: string }>(env, "select say from jobs where state = 'going' limit 1"))?.say ?? "", fresh: await all(env, "select id, kind, say, result, url, done_at from jobs where state in ('done', 'yours', 'failed') and seen_at = 0 and done_at > ? order by id desc limit 5", now - DAY) } : null;
-  return { now, jobs, sites: sites.map((x) => ({ ...open(x), seen: by.find((v) => v.site_id === x.id)?.n ?? 0, day: checks.filter((c) => c.site_id === x.id).map((c) => [c.slot, c.ok, c.ms]) })), issues, unread: unread!.n, today: Object.fromEntries(counts.map((c) => [c.kind, c.n])), recent, waiting: waiting.map(({ data, ...x }) => ({ ...x, pic: data && data[0] === "{" ? JSON.parse(data).pic : undefined })), visits, badForms: forms!.n, note, beat: Number(beat?.v ?? 0), clients, phones: subs!.n, ai: !!env.DEEPSEEK_API_KEY, vercel: !!env.VERCEL_TOKEN };
+  return { now, jobs, drops: await all(env, "select id, kind, ref from drops where state = 'new' order by id desc limit 9"), sites: sites.map((x) => ({ ...open(x), seen: by.find((v) => v.site_id === x.id)?.n ?? 0, day: checks.filter((c) => c.site_id === x.id).map((c) => [c.slot, c.ok, c.ms]) })), issues, unread: unread!.n, today: Object.fromEntries(counts.map((c) => [c.kind, c.n])), recent, waiting: waiting.map(({ data, ...x }) => ({ ...x, pic: data && data[0] === "{" ? JSON.parse(data).pic : undefined })), visits, badForms: forms!.n, note, beat: Number(beat?.v ?? 0), clients, phones: subs!.n, ai: !!env.DEEPSEEK_API_KEY, vercel: !!env.VERCEL_TOKEN };
 }
 async function site(env: Env, id: string) {
   const s = await one<Site>(env, "select * from sites where id = ?", id); if (!s) return null; const now = Date.now(), tz = (await settings(env)).tz;
@@ -86,6 +88,8 @@ const clean = (a: any) => { const d = a.data && a.data[0] === "{" ? JSON.parse(a
 const NOPIC = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/|video\/)/;
 async function api(req: Request, env: Env, path: string[], later: (p: Promise<unknown>) => void): Promise<Response> {
   const [a, id, sub] = path, m = req.method, url = new URL(req.url); if (a === "in" && id) return ingest(req, env, id, later);
+  if (a === "tg" && id) return m === "POST" && (await settings(env)).reach ? botApi(env, req, id, later) : new Response("no", { status: 404 });
+  if (a === "drop" && !id && m === "POST" && !req.headers.get("cookie")) return (await settings(env)).reach ? dropApi(env, req, later) : bad("Not here.", 404);
   if (a === "m" && id) return doorApi(env, req, id, sub ?? "", path[3] ?? "");
   if (a === "c" && id) return clientApi(env, req, id, sub ?? "", path[3] ?? "", later);
   if (a === "called" && m === "POST") return called(env, req, id, sub);
@@ -125,6 +129,11 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET jobs": { if (!id) return ok(await jobsView(env)); const j = await jobView(env, +id); return j ? ok({ job: j, now: Date.now() }) : bad("That job is gone.", 404); }
     case "POST jobs": try { if (sub === "stop") { await stopJob(env, +id); return ok(); } if (sub === "now") { await run(env, "update jobs set from_at = 0, why = '' where id = ? and state = 'waiting'", +id); return ok(); } const k = KINDS[String(b.kind)]; if (!k || k.side) return bad("I don't know that kind of job."); return ok({ id: await startJob(env, { kind: String(b.kind), say: k.name }) }); } catch (e) { return bad((e as Error).message); }
     case "GET brain": { const s = await settings(env), now = Date.now(), p = await purse(env, now); return ok({ now, code: (await one<{ n: number }>(env, "select count(*) n from checks where at >= ?", dayStart(now, s.tz)))!.n, ai: { used: p.used, cap: p.cap, on: !!env.DEEPSEEK_API_KEY }, builds: { ...(await buildsToday(env, now)), on: !!(env.CLAUDE_TASK_URL && env.CLAUDE_TASK_TOKEN && env.SITES_TOKEN && (await getMeta(env, "workshop"))) }, waiting: (await one<{ n: number }>(env, "select count(*) n from jobs where state = 'waiting'"))!.n, settings: { cap: s.cap, builds: s.builds, buildNight: s.buildNight, nightWork: s.nightWork, jobs: s.jobs } }); }
+    case "GET reach": return ok({ on: (await settings(env)).reach, bot: await botView(env), key: await dropKeyAt(env), address: `${url.origin}/api/drop` });
+    case "POST reach": try { if (!(await settings(env)).reach) return bad("Switch it on first."); if (id === "bot") return ok(await connect(env, b.key)); if (id === "code") return ok(await botCode(env)); if (id === "off") { await disconnect(env); return ok(); } if (id === "key") return ok({ key: await newDropKey(env) }); if (id === "endkey") { await endDropKey(env); return ok(); } return bad("Nothing here."); } catch (e) { return bad((e as Error).message); }
+    case "GET drops": return ok({ drops: await drops(env) });
+    case "GET drop": { const d = await drop(env, +id); return d ? ok({ drop: d, maker: (await settings(env)).maker }) : bad("That's gone.", 404); }
+    case "POST drop": { const d = await drop(env, +id); if (!d) return bad("That's gone.", 404); if (sub === "delete") { await binDrop(env, +id); return ok(); } if (sub === "draft") { if (d.closed) return bad("That site holds personal details, so I leave it alone."); if (!(await settings(env)).maker) return bad("The website maker is off."); try { const r = await makerPost(env, "", "", await asSource(env, d)); await setDrop(env, +id, "used"); return ok(r); } catch (e) { return bad((e as Error).message); } } await setDrop(env, +id, String(b.state)); return ok(); }
     case "GET waitlist": return ok({ list: await waiting(env) });
     case "POST waitlist": await run(env, sub === "delete" ? "delete from waitlist where id = ?" : "update waitlist set told_at = ? where id = ?", ...(sub === "delete" ? [+id] : [b.told ? Date.now() : 0, +id])); return ok();
     case "GET links": { const s = await one<Site>(env, "select * from sites where id = ?", id); return s ? ok({ links: await linked(env, s) }) : bad("That site is gone.", 404); }
@@ -154,7 +163,7 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
       const r = await run(env, "insert into chats (role, text, at, files) values ('me', ?, ?, ?)", q, Date.now(), files.length ? JSON.stringify(files) : ""), said = r.meta.last_row_id; if (!files.length && (!env.DEEPSEEK_API_KEY || chip)) { await chat(env, q, { said, chip }); return ok(); } await tell(env, "/run", { q: q || "Have a look at this.", said, files }); return ok({ busy: true });
     }
     case "POST open": if (!env.AGENT) return bad("My browser isn't switched on here."); await tell(env, "/open", { site: b.site, login: b.login, path: b.path, wide: b.wide }); return ok();
-    case "GET files": return ok({ files: await all(env, "select id, name, type, size, by, at from files where ready = 1 and by not in ('pic', 'make', 'draft', 'raw', 'copy') order by at desc limit 200") });
+    case "GET files": return ok({ files: await all(env, "select id, name, type, size, by, at from files where ready = 1 and by not in ('pic', 'make', 'draft', 'raw', 'copy', 'drop') order by at desc limit 200") });
     case "GET file": {
       // Lists and marks ask for the small picture, which is a few kilobytes instead of a hundred.
       const tiny = url.searchParams.get("size") === "s" ? await one(env, "select * from files where id = ? and ready = 1", id.replace(/-p$/, "-s")) : null; const f = tiny ?? (await one(env, "select * from files where id = ? and ready = 1", id)); if (!f || !env.AGENT) return bad("That file is gone.", 404); const r = await agent(env, `/file/${f.id}`); if (!r.ok) return bad("That file is gone.", 404); const see = NOPIC.test(f.type) && !url.searchParams.has("save");
