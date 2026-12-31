@@ -139,6 +139,26 @@ The logo, name, photos, drawings, words, code, font files and page order stay be
 
 Before you see it, plain code compares the first screen as a small grey picture, the order of the parts, the exact colours and the words. If two are close, he throws it away and starts again, twice at most. For that he keeps a tiny grey picture, the kinds of parts, and scrambled numbers for the words. Styles stay until you wipe them, or for a year without use. The code is in `worker/feel.ts`, `worker/styles.ts` and `web/styles.tsx`.
 
+## Mini apps for shops
+
+Five kinds, each made once and tested hard: a queue, bookings, a stamp card, orders and a waiting list. For a shop only the look, the words and the rules change, so a new one costs no AI. They run in the `fella-sites` Worker (`sites/`), away from Fella. Each shop's app is one Durable Object with its own data. It does one thing at a time, so two people can't take the same number or slot.
+
+| Kind | Asks for | Kept |
+| --- | --- | --- |
+| Queue | Nothing, or a first name if you switch it on | Until midnight |
+| Bookings | First name, one way to reply | 30 days after |
+| Stamp card | Nothing. The card is a random number on the phone | 400 days after the last visit |
+| Orders | First name, one way to reply | 90 days |
+| Waiting list | First name, one way to reply | 30 days |
+
+You try it first, as a customer and as the shop, on a private trial that ends after two hours. The same rules are also tried with 50 people at once. Only what passed can go live, and that is your own yes each time, as is changing, switching off or deleting a live one. The shop's page has a private link and a six-digit code. Five wrong tries lock it for an hour.
+
+Fella only gets counts. The door for them (`appDoor` in `worker/apps.ts`) lets numbers through and nothing else. Names, messages and orders are never in Fella or the AI. Fella doesn't message the shop or its customers. When Fella is down the shop's app goes on with its last rules. A site that holds personal details can't have one.
+
+Pages stay fresh over a socket that can sleep, ask every 20 seconds without one, and work without script. All sites on the account share 100,000 free requests a day, so you're told when one app passes 10,000.
+
+Not connected yet: Cloudflare Turnstile. Until then a limit for each visitor guards the forms. To connect it, add `TURNSTILE_KEY` and `TURNSTILE_SECRET` as secrets on the `fella-sites` Worker, in Cloudflare.
+
 ## Working on it
 
 ```sh

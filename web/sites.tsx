@@ -7,6 +7,7 @@ import { Beat } from "./home";
 import { Eyes, Fella } from "./fella";
 import { useSpot } from "./nav";
 import { useNow } from "./live";
+import { AppsRow } from "./apps";
 import { MadeRow, MakeBanner, MakeCells, useMaker } from "./maker";
 
 function Speed({ c }: { c: any[] }) {
@@ -43,7 +44,7 @@ export function SitePage({ id }: { id: string }) {
       <Section title="Latest">{d.events.length ? d.events.map((e: any) => <EventRow key={e.id} e={e} site={s} />) : <p class="mu">Nothing yet.</p>}</Section></>
     : t === "seen" ? (d.visits ? <Visits v={d.visits} /> : (d.site.private ? <Empty title="Not counted here" body="This site holds personal details, so I don't put a visitor counter on it." /> : d.counts ? <Empty title="No visitors yet" body="The counter is on. The next person who opens the site shows up here." /> : <Empty title="Not counting yet" body="Connect the site and I'll count visitors, without cookies or names."><Btn kind="ghost" onClick={() => go(`/site/${id}/connect`)}>Connect it</Btn></Empty>))
     : t === "looks" ? (looks.length ? <>{moved && <a class="diffc" {...link(`/changed/${id}`)}><Compare a={moved.was} b={moved.pic} la="Before" lb="After" /><p><b>{moved.diff}</b><small>{date(moved.day)}</small></p></a>}<Section title="A picture after every update"><div class="film">{[...looks].reverse().map((x) => <figure key={x.id} class={x.diff ? "d" : ""}><Shot id={x.pic} name={s.name} /><figcaption>{date(x.day).replace(/ \d{4}$/, "")}{x.diff ? <i>Changed</i> : <Check size={15} />}</figcaption></figure>)}</div></Section></> : <Empty feel="read" title="First picture tonight" body="I'll take one after every update and tell you if something disappears." />)
-    : <><div class="list"><MadeRow site={id} /><Row icon={KeyRound} title="Logins" sub={d.logins ? `${d.logins} saved` : "See it as an admin or a customer"} to={`/site/${id}/logins`} /><Row icon={Plug} title="Connection" sub={s.heard_at ? "Connected" : "Not connected yet"} tone={s.heard_at ? "good" : ""} to={`/site/${id}/connect`} />{can && <Row icon={PanelsTopLeft} title="Build it again" sub="The current version, once more" onClick={() => act("redeploy")} />}</div>
+    : <><div class="list"><MadeRow site={id} />{!s.private && <AppsRow site={id} />}<Row icon={KeyRound} title="Logins" sub={d.logins ? `${d.logins} saved` : "See it as an admin or a customer"} to={`/site/${id}/logins`} /><Row icon={Plug} title="Connection" sub={s.heard_at ? "Connected" : "Not connected yet"} tone={s.heard_at ? "good" : ""} to={`/site/${id}/connect`} />{can && <Row icon={PanelsTopLeft} title="Build it again" sub="The current version, once more" onClick={() => act("redeploy")} />}</div>
       <Section title="Details"><Facts rows={[["Address", host(s.url)], s.deploy_at > 0 && ["Version", `${s.deploy_state === "READY" ? "Live since" : s.deploy_state === "ERROR" ? "Failed" : "Building since"} ${when(s.deploy_at)}`], s.cert_at > 0 && ["Certificate until", new Date(s.cert_at).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" })], s.domain_at > 0 && ["Address renews", new Date(s.domain_at).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" })]]} /></Section></>}</div>
   </Page>;
 }

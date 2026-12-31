@@ -1,11 +1,19 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  // Shows drafts on an address of their own, with no keys in it. Deployed right after Fella.
+  // Shows drafts and runs mini apps on an address of their own, with no keys in it. Deployed right after Fella.
   "name": "fella-sites",
   "main": "index.ts",
   "account_id": "64701e9d1a3471ad45ff6436f7a19e90",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
-  "services": [{ "binding": "FELLA", "service": "fella", "entrypoint": "Drafts" }]
+  "services": [{ "binding": "FELLA", "service": "fella", "entrypoint": "Drafts" }],
+  // One place for each shop's mini app. It keeps that shop's data, and does one thing at a time.
+  "durable_objects": { "bindings": [{ "name": "APPS", "class_name": "App" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["App"] }],
+  // For each visitor and app. A whole shop can share one Wi-Fi, so these leave room.
+  "ratelimits": [
+    { "name": "LIMIT_GET", "namespace_id": "7201", "simple": { "limit": 240, "period": 60 } },
+    { "name": "LIMIT_POST", "namespace_id": "7202", "simple": { "limit": 40, "period": 60 } }
+  ]
 }

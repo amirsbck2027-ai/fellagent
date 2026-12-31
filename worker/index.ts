@@ -29,6 +29,7 @@ import { beginFix, fixCard, fixLive, fixPost, fixView } from "./heal";
 import { botApi, botCode, botView, connect, disconnect } from "./bot";
 import { asSource, binDrop, drop, dropApi, dropKeyAt, drops, endDropKey, newDropKey, setDrop } from "./drops";
 import { snapPost, snapStep } from "./snap";
+import { appDoor, appPost, appsView, appView } from "./apps";
 import { stylePost, styles, styleView } from "./styles";
 import { agree, nightView, plan as planNight, rest, shopPost, shopView } from "./shops";
 import { jobsView, jobView, KINDS, startJob, stopJob } from "./jobs";
@@ -39,7 +40,7 @@ import { ext, MIME } from "./make";
 import { act, check, minute } from "./watch";
 export { Agent } from "./agent";
 /** The only door for the address that shows drafts. */
-export const Drafts = { async fetch(req: Request, env: Env): Promise<Response> { await prepare(env); return serveDraft(req, env); } };
+export const Drafts = { async fetch(req: Request, env: Env): Promise<Response> { await prepare(env); const a = /^\/~app\/([a-z2-9]{10}|[a-z2-9]{24})$/.exec(new URL(req.url).pathname); return a ? appDoor(req, env, a[1]) : serveDraft(req, env); } };
 
 const bad = (error: string, status = 400) => Response.json({ error }, { status }), ok = (x: object = {}) => Response.json({ ok: true, ...x }, { headers: { "cache-control": "no-store" } });
 /** What the app may see. The signing secret is only given out on the connect page. */
@@ -138,6 +139,9 @@ async function api(req: Request, env: Env, path: string[], later: (p: Promise<un
     case "GET jobs": { if (!id) return ok(await jobsView(env)); const j = await jobView(env, +id); return j ? ok({ job: j, now: Date.now(), ...(j.night || KINDS[j.kind]?.team ? { more: await nightView(env, j as any) } : {}) }) : bad("That job is gone.", 404); }
     case "POST night": try { return ok(await planNight(env, b)); } catch (e) { return bad((e as Error).message); }
     case "GET shop": { const s = await shopView(env, +id); return s ? ok({ shop: s }) : bad("That shop is gone from my list.", 404); }
+    case "GET apps": return ok(await appsView(env, { make: url.searchParams.get("make") ?? "", site: url.searchParams.get("site") ?? "" }));
+    case "GET app": { const a = await appView(env, id); return a ? ok(a) : bad("That mini app is gone.", 404); }
+    case "POST app": { if (!(await settings(env)).apps) return bad("Mini apps are switched off in Settings."); try { return ok(await appPost(env, id ?? "", sub ?? "", b)); } catch (e) { return bad((e as Error).message); } }
     case "GET styles": return ok({ styles: await styles(env) });
     case "GET style": { const s = await styleView(env, +id); return s ? ok(s) : bad("That style is gone.", 404); }
     case "POST style": { if (!(await settings(env)).styles) return bad("Learning styles is switched off in Settings."); const look = (!id && b.url) || sub === "use"; if (look && !env.AGENT) return bad("My browser isn't switched on for this copy of Fella."); try { return ok(look ? await tell(env, "/style", { id: +id || 0, sub: sub ?? "", b }) : await stylePost(env, +id || 0, sub ?? "", b, { see: async () => { throw new Error("Not here."); }, mine: async () => { throw new Error("Not here."); } })); } catch (e) { return bad((e as Error).message); } }

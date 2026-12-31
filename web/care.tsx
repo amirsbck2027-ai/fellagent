@@ -1,4 +1,5 @@
 /** Looking after a website that is finished: menu, photos, locks, the business's own link, handing over and deleting. */
+import { AppsRow } from "./apps";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Ban, Camera, ChartNoAxesColumn, Cookie, Download, Ellipsis, Frame, Gift, Globe, History, Image as ImageI, Inbox, KeyRound, Lock, MessageCircle, Pencil, Plus, Power, RotateCcw, Send, Shield, ShieldCheck, ShieldQuestion, Trash2, Undo2, UserRoundPlus, UtensilsCrossed, WandSparkles, X } from "lucide-preact";
 import { api, Btn, copy, Field, go, host as bare, IB, Page, Sheet, Shot, shrink, Since, sure, toast, Toggle, useLoad, Wait } from "./kit";
@@ -24,6 +25,7 @@ export function Care({ v, load }: P) {
     {L && <Line1 icon={UtensilsCrossed} title="Menu and prices" sub={`${kinds(L.items.length)}${sold ? `, ${sold} sold out` : ""}`} onClick={() => go(`/make/${id}/menu`)} />}
     {d.site && <Line1 icon={Inbox} title="Messages" sub={d.waiting ? `${d.waiting} to read` : "All read"} onClick={() => go("/inbox")} right={d.waiting ? <span class="pay num">{d.waiting}</span> : undefined} />}
     <Line1 icon={ImageI} title="Photos" sub={d.on.length ? `${d.on.length} on the site` : "None on the site"} onClick={() => go(`/make/${id}/swap`)} />
+    <AppsRow make={id} />
     <Line1 icon={WandSparkles} title="Change something" sub="Tell me, or point at it" onClick={() => go(`/make/${id}/show`)} />
     <Line1 icon={ShieldCheck} title="Locks" sub="See what is on, right now" onClick={() => go(`/make/${id}/locks`)} />
     <Line1 icon={History} title="Versions" sub={`${d.versions}, go back to any`} onClick={() => go(`/make/${id}/versions`)} />

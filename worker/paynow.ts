@@ -3,10 +3,10 @@ import qrcode from "qrcode-generator";
 const f = (id: string, v: string) => `${id}${String(v.length).padStart(2, "0")}${v}`;
 /** CRC-16/CCITT-FALSE, which every EMV payment code ends with. */
 export function crc(s: string) { let c = 0xffff; for (let i = 0; i < s.length; i++) { c ^= s.charCodeAt(i) << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff; } return c.toString(16).toUpperCase().padStart(4, "0"); }
-/** `to` is a mobile number with its country code, `cents` the amount, `ref` what shows up on the bank statement. */
+/** `to` is a mobile number with its country code or a business number (UEN), `cents` the amount, `ref` what shows up on the bank statement. */
 export function payload(to: string, cents: number, ref: string, year: number) {
-  if (!/^65[3689]\d{7}$/.test(to)) throw new Error("PayNow needs a Singapore mobile number."); if (!Number.isInteger(cents) || cents < 1 || cents > 20_000_000) throw new Error("That amount can't go on a PayNow code.");
-  const s = f("00", "01") + f("01", "12") + f("26", f("00", "SG.PAYNOW") + f("01", "0") + f("02", `+${to}`) + f("03", "0") + f("04", `${year + 5}1231`)) + f("52", "0000") + f("53", "702") + f("54", (cents / 100).toFixed(2)) + f("58", "SG") + f("59", "NA") + f("60", "Singapore") + f("62", f("01", ref.replace(/[^A-Za-z0-9-]/g, "").slice(0, 25))) + "6304"; return s + crc(s);
+  const uen = /^(\d{8,9}[A-Z]|[TRS]\d{2}[A-Z]{2}\d{4}[A-Z])$/.test(to); if (!uen && !/^65[3689]\d{7}$/.test(to)) throw new Error("PayNow needs a Singapore mobile number or a business number."); if (!Number.isInteger(cents) || cents < 1 || cents > 20_000_000) throw new Error("That amount can't go on a PayNow code.");
+  const s = f("00", "01") + f("01", "12") + f("26", f("00", "SG.PAYNOW") + f("01", uen ? "2" : "0") + f("02", uen ? to : `+${to}`) + f("03", "0") + f("04", `${year + 5}1231`)) + f("52", "0000") + f("53", "702") + f("54", (cents / 100).toFixed(2)) + f("58", "SG") + f("59", "NA") + f("60", "Singapore") + f("62", f("01", ref.replace(/[^A-Za-z0-9-]/g, "").slice(0, 25))) + "6304"; return s + crc(s);
 }
 export function cells(text: string) { const q = qrcode(0, "M"); q.addData(text, "Byte"); q.make(); const n = q.getModuleCount(); return { n, on: (y: number, x: number) => q.isDark(y, x) }; }
 const TABLE = Array.from({ length: 256 }, (_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
