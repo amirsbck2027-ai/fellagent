@@ -110,7 +110,7 @@ async function routines(env: Env, t: { day: string; hour: number }, now: number)
 }
 /** Once per version, tries the browser on this account and notes how it went, so Settings can say so. */
 const TRY = "2";
-async function tryVoice(env: Env) { const had = await meta(env, "voiceok"); if (had.startsWith("4|")) return; await setMeta(env, "voiceok", "4|trying"); await setMeta(env, "voiceok", `4|${await tell(env, "/voice").then((r) => r.text, (e) => `failed: ${e.message}`)}`); }
+async function tryVoice(env: Env) { const had = await meta(env, "voiceok"); if (had.startsWith("4b|")) return; await setMeta(env, "voiceok", "4b|trying"); await setMeta(env, "voiceok", `4b|${await tell(env, "/voice").then((r) => r.text, (e) => `failed: ${e.message}`)}`); }
 async function tryBrowser(env: Env) { const had = (await one<{ v: string }>(env, "select v from meta where k = 'browser'"))?.v ?? ""; if (had.startsWith(`${TRY}|`)) return; await run(env, "insert or replace into meta (k, v) values ('browser', ?)", `${TRY}|trying`); const text = await tell(env, "/check").then((r) => r.text, (e) => `failed: ${e.message}`); await run(env, "insert or replace into meta (k, v) values ('browser', ?)", `${TRY}|${text}`); }
 /** Everything that happens in one minute. Each part fails on its own, so one bad site can't stop the rest. */
 export async function minute(env: Env, now = Date.now()) {

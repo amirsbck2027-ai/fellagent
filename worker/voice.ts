@@ -1,10 +1,10 @@
 /**
  * Hearing and speaking, for calls inside the app. Both run on Cloudflare's free daily allowance for AI, counted here so a call never ends because of it:
- * the good voice first, then a plainer one that costs almost nothing, and after that the phone's own voice.
+ * the good voice first, then the phone's own. What is left after the voice is kept for hearing.
  */
 import { all, DAY, local, meta, one, owner, plural, run, settings, short, type Env } from "./db";
 /** Cloudflare gives 10,000 "neurons" a day, starting again at midnight UTC. https://developers.cloudflare.com/workers-ai/platform/pricing/ */
-const GOOD = 6500, MOST = 9500, k = () => `voice:${new Date().toISOString().slice(0, 10)}`;
+const GOOD = 7500, MOST = 9500, k = () => `voice:${new Date().toISOString().slice(0, 10)}`;
 export const VOICES = ["arcas", "orion", "luna", "athena"];
 export const spent = async (env: Env) => Number(await meta(env, k())) || 0;
 const spend = (env: Env, n: number) => run(env, "insert into meta (k, v) values (?, ?) on conflict (k) do update set v = cast(cast(v as real) + cast(excluded.v as real) as text)", k(), String(Math.ceil(n * 10) / 10));
@@ -21,10 +21,9 @@ export async function hear(env: Env, wav: Uint8Array): Promise<string | null> {
 }
 /** Text as it should be read out: no addresses, lists or symbols. */
 export const spoken = (t: string) => short(t.replace(/https?:\/\/\S+/g, "the link in our chat").replace(/[*#_`“”]/g, "").replace(/\s*\n+\s*/g, ". ").replace(/([.!?:,])\.\s/g, "$1 "), 900);
-export async function speak(env: Env, text: string, only?: "good" | "plain"): Promise<{ data: Uint8Array; type: string; by: string } | null> {
-  const t = short(spoken(text), 420), used = await spent(env); if (!env.AI || !t || used >= MOST) return null; const kind = (d: Uint8Array) => (d[0] === 0x52 && d[1] === 0x49 ? "audio/wav" : "audio/mpeg");
-  if (only !== "plain" && used < GOOD) try { const v = (await settings(env)).voice, r = await env.AI.run("@cf/deepgram/aura-1", { text: t, speaker: VOICES.includes(v) ? v : VOICES[0] }, { returnRawResponse: true }), d = new Uint8Array(await (r instanceof Response ? r : new Response(r)).arrayBuffer()); if ((r instanceof Response && !r.ok) || d.length < 400) throw new Error(new TextDecoder().decode(d.subarray(0, 200))); await spend(env, t.length * 1.364); return { data: d, type: kind(d), by: "good" }; } catch (e) { console.error("speak", String(e).slice(0, 200)); }
-  if (only !== "good") try { const r = await env.AI.run("@cf/myshell-ai/melotts", { prompt: t, lang: "en" }), d = Uint8Array.from(atob(r.audio), (c) => c.charCodeAt(0)); if (d.length < 400) throw new Error("empty"); await spend(env, (t.length / 14 / 60) * 18.63 + 0.1); return { data: d, type: kind(d), by: "plain" }; } catch (e) { console.error("speak plain", String(e).slice(0, 200)); }
+export async function speak(env: Env, text: string): Promise<{ data: Uint8Array; type: string; by: string } | null> {
+  const t = short(spoken(text), 420), used = await spent(env); if (!env.AI || !t || used >= GOOD) return null; const kind = (d: Uint8Array) => (d[0] === 0x52 && d[1] === 0x49 ? "audio/wav" : "audio/mpeg");
+  try { const v = (await settings(env)).voice, r = await env.AI.run("@cf/deepgram/aura-1", { text: t, speaker: VOICES.includes(v) ? v : VOICES[0] }, { returnRawResponse: true }), d = new Uint8Array(await (r instanceof Response ? r : new Response(r)).arrayBuffer()); if ((r instanceof Response && !r.ok) || d.length < 400) throw new Error(new TextDecoder().decode(d.subarray(0, 200))); await spend(env, t.length * 1.364); return { data: d, type: kind(d), by: "good" }; } catch (e) { console.error("speak", String(e).slice(0, 200)); }
   return null;
 }
 const issueNow = (i: any) => { const t = short(i.explain || i.title, 240); return /[.!?…]$/.test(t) ? t : `${t}.`; };
@@ -35,7 +34,7 @@ export async function hello(env: Env, about: number): Promise<string> {
   const down = await all(env, "select name from sites where state = 'down'"), open = (await one<{ n: number }>(env, "select count(*) n from issues where state = 'open'"))!.n, msg = (await one<{ n: number }>(env, "select count(*) n from events where read = 0 and kind in ('message', 'request') and at > ?", now - 7 * DAY))!.n, h = local(now, (await settings(env)).tz).hour;
   return down.length ? `${hi}. ${down.map((s) => s.name).join(" and ")} ${down.length > 1 ? "are" : "is"} down right now. Want me to look?` : msg ? `${hi}. You've got ${plural(msg, "new message")} waiting. What do you need?` : open ? `${hi}. Everything's up, but ${plural(open, "thing needs", "things need")} a look. What do you need?` : `${hi}${h < 12 ? ", good morning" : ""}. Everything's running fine. What do you need?`;
 }
-/** Tries each part once after an update, so a fault shows in the log before it shows in a call. */
+/** Tries both parts once after an update, so a fault shows in the log before it shows in a call. */
 export async function tryVoice(env: Env): Promise<string> {
-  const out: string[] = []; for (const w of ["good", "plain"] as const) { const t0 = Date.now(), r = await speak(env, "Hi, it's Fella. Everything is running fine.", w); out.push(r ? `${w} ${r.type} ${r.data.length} bytes ${Date.now() - t0} ms` : `${w} failed`); if (r && env.AI) try { const h = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: b64(r.data), language: "en" }); out.push(`heard "${short(h?.text, 80)}"`); } catch (e) { out.push(`hearing failed ${String(e).slice(0, 80)}`); } } return out.join("; ");
+  const out: string[] = []; { const t0 = Date.now(), r = await speak(env, "Hi, it's Fella. Everything is running fine."); out.push(r ? `voice ${r.type} ${r.data.length} bytes ${Date.now() - t0} ms` : "voice failed"); if (r && env.AI) try { const h = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: b64(r.data), language: "en" }); out.push(`heard "${short(h?.text, 80)}"`); } catch (e) { out.push(`hearing failed ${String(e).slice(0, 80)}`); } } return out.join("; ");
 }

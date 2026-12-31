@@ -1,7 +1,7 @@
 /** The sound of a call: hears when you start and stop talking, plays his voice, and lets you cut in. Nothing leaves the phone until you have said something. */
-let ctx: AudioContext | null = null;
+let ctx: AudioContext | null = null, woke = false;
 /** An iPhone only allows sound after a tap, so every button that starts a call runs this first. */
-export function warm() { try { const A = window.AudioContext ?? (window as any).webkitAudioContext; if (!ctx || ctx.state === "closed") ctx = new A(); void ctx!.resume().catch(() => {}); } catch {} return ctx; }
+export function warm() { try { const A = window.AudioContext ?? (window as any).webkitAudioContext; if (!ctx || ctx.state === "closed") ctx = new A(); void ctx!.resume().catch(() => {}); if (!woke && navigator.userActivation?.isActive !== false && "speechSynthesis" in window) { woke = true; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } } catch {} return ctx; }
 export const RATE = 16000;
 export function shrink(x: Float32Array, from: number): Float32Array { const k = from / RATE, out = new Float32Array(Math.floor(x.length / k)); for (let i = 0; i < out.length; i++) { const a = Math.floor(i * k), b = Math.max(a + 1, Math.min(x.length, Math.floor((i + 1) * k))); let s = 0; for (let j = a; j < b; j++) s += x[j]; out[i] = s / (b - a); } return out; }
 export function wav(parts: Float32Array[]): ArrayBuffer {
@@ -22,7 +22,7 @@ export class Turn {
   drop() { this.talking = false; this.hot = this.cold = 0; this.got = []; this.lead = []; }
 }
 export class Line {
-  his = 0; mine = 0; open = false; private s?: MediaStream; private out: GainNode | null = null; private an: AnalyserNode | null = null; private src: AudioBufferSourceNode | null = null; private done: (() => void) | null = null; private node?: AudioWorkletNode; private turn: Turn; dead = false;
+  his = 0; mine = 0; private own = false; open = false; private s?: MediaStream; private out: GainNode | null = null; private an: AnalyserNode | null = null; private src: AudioBufferSourceNode | null = null; private done: (() => void) | null = null; private node?: AudioWorkletNode; private turn: Turn; dead = false;
   constructor(start: () => void, end: (p: Float32Array[]) => void) { this.turn = new Turn(start, end); }
   /** Resolves false when the browser wants a tap before it lets sound out. */
   async connect(): Promise<boolean> {
@@ -31,13 +31,13 @@ export class Line {
     await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 700))]); await c.audioWorklet.addModule("/ears.js"); if (this.dead) return false; this.node = new AudioWorkletNode(c, "ears", { numberOfOutputs: 1 }); c.createMediaStreamSource(this.s).connect(this.node); const mute = c.createGain(); mute.gain.value = 0; this.node.connect(mute).connect(c.destination);
     this.out = c.createGain(); this.an = c.createAnalyser(); this.an.fftSize = 512; this.out.connect(this.an).connect(c.destination); this.node.port.onmessage = (e) => { this.mine = this.turn.push(shrink(e.data, c.sampleRate), this.level(), this.open); }; return c.state === "running";
   }
-  level(): number { if (!this.an || !this.src) return (this.his = 0); const d = new Float32Array(this.an.fftSize); this.an.getFloatTimeDomainData(d); let s = 0; for (const v of d) s += v * v; return (this.his = Math.sqrt(s / d.length)); }
+  level(): number { if (this.own) return (this.his = 0.09 + 0.07 * Math.sin(performance.now() / 85) * Math.sin(performance.now() / 230)); if (!this.an || !this.src) return (this.his = 0); const d = new Float32Array(this.an.fftSize); this.an.getFloatTimeDomainData(d); let s = 0; for (const v of d) s += v * v; return (this.his = Math.sqrt(s / d.length)); }
   get running() { return ctx?.state === "running"; }
   hush() { try { this.src?.stop(); } catch {} this.src = null; speechSynthesis?.cancel(); this.done?.(); this.done = null; }
   /** Plays one piece of speech and waits for the end of it. */
   async play(data: ArrayBuffer): Promise<void> { const c = ctx!; const b = await c.decodeAudioData(data); if (this.dead) return; return new Promise((ok) => { const n = c.createBufferSource(); n.buffer = b; n.connect(this.out!); this.src = n; this.done = ok; n.onended = () => { if (this.src === n) { this.src = null; this.done = null; } ok(); }; n.start(); }); }
   /** The phone's own voice, for when the free voices are used up for the day. */
-  aloud(t: string): Promise<void> { if (!("speechSynthesis" in window)) return new Promise((r) => setTimeout(r, 1200 + t.length * 45)); return new Promise((ok) => { const u = new SpeechSynthesisUtterance(t), v = speechSynthesis.getVoices().filter((x) => x.lang.startsWith("en")); u.voice = v.find((x) => /Daniel|Google UK English Male|Aaron/.test(x.name)) ?? v[0] ?? null; u.lang = "en-GB"; const id = setTimeout(ok, 4000 + t.length * 90); this.done = () => { clearTimeout(id); ok(); }; u.onend = u.onerror = () => { clearTimeout(id); this.done = null; ok(); }; speechSynthesis.speak(u); }); }
+  aloud(t: string): Promise<void> { if (!("speechSynthesis" in window)) return new Promise((r) => setTimeout(r, 1200 + t.length * 45)); this.own = true; return new Promise<void>((ok) => { const u = new SpeechSynthesisUtterance(t), v = speechSynthesis.getVoices().filter((x) => x.lang.startsWith("en")); u.voice = v.find((x) => /Daniel|Google UK English Male|Aaron/.test(x.name)) ?? v[0] ?? null; u.lang = "en-GB"; const id = setTimeout(ok, 4000 + t.length * 90); this.done = () => { clearTimeout(id); ok(); }; u.onend = u.onerror = () => { clearTimeout(id); this.done = null; ok(); }; speechSynthesis.speak(u); }).finally(() => { this.own = false; }); }
   close() { this.dead = true; this.hush(); this.s?.getTracks().forEach((t) => t.stop()); if (this.node) { this.node.port.onmessage = null; this.node.disconnect(); } try { if ((navigator as any).audioSession) (navigator as any).audioSession.type = "auto"; } catch {} }
 }
 /** A soft two-note ring, for when he calls while the app is open. Returns what stops it. */

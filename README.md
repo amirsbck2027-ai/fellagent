@@ -49,7 +49,7 @@ Cloudflare's browser is free for 10 minutes a day (`BROWSER_MINUTES` in `wrangle
 
 The phone button on Home and in the chat starts a call. I talk, he answers aloud, and I can cut in. He can work on a site while we talk, but a change still needs a tap on Yes: a spoken yes approves nothing.
 
-Hearing and speaking use Cloudflare's free daily AI allowance, not DeepSeek. The best voice comes first, then a plainer one, then the phone's own, so a call isn't cut off when the allowance ends. If hearing runs out, I type and he still speaks. Sound is turned into words and not stored. The words stay in the chat.
+Hearing and speaking use Cloudflare's free daily AI allowance, not DeepSeek. The good voice comes first, then the phone's own, so a call isn't cut off when the allowance ends. If hearing runs out, I type and he still speaks. Sound is turned into words and not stored. The words stay in the chat.
 
 ## Calls through Telegram
 
