@@ -704,10 +704,10 @@ p.how{ display:block }
 .aapps b{ display:block; font:600 20px/23px var(--f); letter-spacing:-.5px }
 .aapps small{ display:block; font-size:14px; line-height:18px; margin-top:3px; color:inherit }
 .aapps .g, .aapps .xspin{ position:absolute; right:14px; bottom:12px }
-.astep{ display:flex; align-items:center; flex:none } .astep b{ min-width:44px; text-align:center; font:600 19px/24px var(--f); font-variant-numeric:tabular-nums; white-space:nowrap }
-.astep button{ padding:0; width:44px; height:44px; border-radius:22px; display:grid; place-items:center; background:var(--soft,rgb(120 150 180/.14)); color:var(--fg) } .astep button:disabled{ opacity:.35 }
+.aplus{ display:flex; align-items:center; flex:none } .aplus b{ min-width:44px; text-align:center; font:600 19px/24px var(--f); font-variant-numeric:tabular-nums; white-space:nowrap }
+.aplus button{ padding:0; width:44px; height:44px; border-radius:22px; display:grid; place-items:center; background:var(--soft,rgb(120 150 180/.14)); color:var(--fg) } .aplus button:disabled{ opacity:.35 }
 .adays{ display:flex; justify-content:space-between; gap:4px; margin:4px 0 14px; max-width:420px } .adays button{ display:grid; place-items:center; padding:0; text-align:center; flex:1; max-width:52px; height:48px; border-radius:24px; font-weight:600; color:var(--mu); background:rgb(120 150 180/.14) } .adays .on{ background:var(--fg); color:var(--bg) }
-.ahrs{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-bottom:8px } .ahrs .astep b{ min-width:78px }
+.ahrs{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-bottom:8px } .ahrs .aplus b{ min-width:78px }
 .adot{ width:34px; height:34px; border-radius:17px; display:block; flex:none } .acol{ display:flex; flex-wrap:wrap; gap:12px; margin:16px 0 6px } .acol > *{ width:56px; height:56px; border-radius:28px; position:relative; display:grid; place-items:center } .acol .on{ box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--fg) } .acol label{ background:rgb(120 150 180/.18) } .acol input{ position:absolute; inset:0; width:100%; height:100%; opacity:0 }
 .aadd{ display:flex; gap:8px; margin:10px 0; align-items:center } .aadd input{ min-width:0; flex:1; height:50px; border:0; border-radius:18px; padding:0 14px; font:500 17px/22px var(--f); color:var(--fg); background:rgb(120 150 180/.14) } .aadd input + input{ flex:0 0 92px } .aadd button:disabled{ opacity:.35 }
 .atrys{ display:flex; justify-content:center; gap:26px; margin:16px 0 } .atry{ margin:0 } .atry iframe{ width:100%; height:100%; border:0; display:block; background:#fff } .atry figcaption{ text-align:center; font-weight:600; margin-top:10px } .atry .in{ height:100% }
