@@ -1,5 +1,5 @@
 /** Fella looks after his own app too: the same page script, minus the visitor count, and faults on the server. */
-import { all, DAY, one, scrub, type Env, type Site } from "./db";
+import { all, DAY, meta, one, scrub, type Env, type Site } from "./db";
 import { clean, record } from "./ingest";
 export const own = async (env: Env) => (env.APP_URL ? one<Site>(env, "select * from sites where private = 0 and rtrim(url, '/') = ?", env.APP_URL.replace(/\/$/, "")) : null);
 /** What is linked for one site, in words the owner can act on. Asked for only when they open the page. */
@@ -22,7 +22,7 @@ export async function runs(env: Env, s: Site): Promise<any | null> {
 export async function links(env: Env, phone: (b: any) => Promise<any>): Promise<string> {
   const out = [`code key ${env.CODE_TOKEN ? "yes" : "no"}`, `vercel key ${env.VERCEL_TOKEN ? "yes" : "no"}`];
   if (env.CODE_TOKEN) for (const s of await all(env, "select name, repo from sites where repo <> ''")) out.push(`${s.name} code ${(await github(env, `/repos/${s.repo}`).catch(() => ({ status: 0 }))).status}`);
-  try { const r = await phone({ do: "heard" }); return [...out, `telegram calls seen ${r.rang ? "and answered" : "ok"}`].join("; "); } catch (e) { out.push(`telegram calls: ${(e as Error).message}`); }
+  try { const r = await phone({ do: "heard" }); return [...out, `telegram calls seen ${r.rang ? "and answered" : "ok"}`, (await phone({ do: "count" })).text, `last trouble: ${await meta(env, "telerest")}`].join("; "); } catch (e) { out.push(`telegram calls: ${(e as Error).message}`); }
   try { const r = await phone({ do: "scan", start: true }); out.push(`telegram scan ${r.scan}${r.qr ? " with a code" : ""}${r.why ? ` ${r.why}` : ""}`); } catch (e) { out.push(`telegram scan failed: ${(e as Error).message}`); } finally { await phone({ do: "unscan" }).catch(() => {}); } return out.join("; ");
 }
 /** A fault on his own server, kept like any other site's. Only the kind of address is kept, because the rest can hold a client's private link. */

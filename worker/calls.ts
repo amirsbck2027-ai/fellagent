@@ -16,9 +16,9 @@ export async function phoneOwner(env: Env, id: string, say: string, now = Date.n
 }
 /** The owner rang him on Telegram. He can't speak there, so he answers with the way to talk, in Telegram and as a notification. */
 export async function answer(env: Env, now = Date.now()) {
-  if (!env.AGENT || (await teleView(env))?.step !== "ok" || Number(await meta(env, "telerest")) > now) return;
+  if (!env.AGENT || (await teleView(env))?.step !== "ok" || Number((await meta(env, "telerest")).split("|")[0]) > now) return;
   try { if ((await tell(env, "/tele", { do: "heard" })).rang) await send(env, { title: "I saw your call", body: "Tap to talk to me.", url: "/talk", tag: "talk" }, true); }
-  catch (e) { await setMeta(env, "telerest", String(now + 15 * MIN)); throw e; }
+  catch (e) { const why = short((e as Error).message, 120); await setMeta(env, "telerest", `${now + (/wait a while/.test(why) ? 60 : 3) * MIN}|${why}`); throw e; }
 }
 const xml = (s: string) => s.replace(/&/g, "and").replace(/[<>"']/g, " ");
 const sign = (env: Env, id: string) => hmac(env.TWILIO_TOKEN!, `call|${id}`).then((x) => x.slice(0, 32));

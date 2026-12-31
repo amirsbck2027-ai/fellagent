@@ -57,6 +57,7 @@ export async function phone(env: Env, _store: unknown, b: any): Promise<object> 
     }
     if (!a) throw new t.Say("Connect the Telegram account first.");
     if (b.do === "code") { const code = String(b.code ?? "").replace(/\D/g, ""), pass = String(b.password ?? ""); if (!code && !pass) throw new t.Say("Type the code Telegram sent."); if (!pass && !a.code) throw new t.Say("Ask Telegram for a code first."); const r = await t.finish(a, code, pass, w); if (!r.needs) try { await mine(env, t, w, r.account, a.phone); } catch (e) { await put(env, { ...a, session: "", code: undefined }, "code"); throw e; } await put(env, r.account, r.needs ?? "ok"); return { step: r.needs ?? "ok" }; }
+    if (b.do === "count") return { text: await t.countCalls(a, w) };
     if (b.do === "heard") {
       const to = (await owner(env)).ring; if (!to || a.code) return { rang: false }; const had = await meta(env, "telecalls"), since = had ? JSON.parse(had) : null, r = await t.rangMe(a, to, since, `I saw your call. I can't talk inside Telegram, so tap here and we talk: ${env.APP_URL ?? ""}/talk`, w);
       if (JSON.stringify(r.since) !== had) await setMeta(env, "telecalls", JSON.stringify(r.since)); if (r.account.to?.n !== a.to?.n) await setMeta(env, "tele", await lockUp(env, "tele", r.account)); return { rang: r.rang };

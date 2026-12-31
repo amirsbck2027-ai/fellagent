@@ -81,6 +81,11 @@ export async function rangMe(a: Account, to: string, since: { pts: number; id: n
     if (rang) await c.call({ _: "messages.sendMessage", peer: { _: "inputPeerUser", userId: who.id, accessHash: Long.fromString(who.key) }, message: text, randomId: Long.fromBits(crypto.getRandomValues(new Int32Array(1))[0], crypto.getRandomValues(new Int32Array(1))[0]) }); return { rang, since: { pts, id } };
   }, 25000); return { ...v, account: { ...a, to: who } };
 }
+/** For the check after an update: how many calls each way of asking shows, as plain counts. */
+export async function countCalls(a: Account, w: Where): Promise<string> {
+  const { v } = await using(a, w, async (c) => { const Long = (await import("long")).default, ask = async (peer: any, filter: any) => { try { const r: any = await c.call({ _: "messages.search", peer, q: "", filter, minDate: 0, maxDate: 0, offsetId: 0, addOffset: 0, limit: 20, maxId: 0, minId: 0, hash: Long.ZERO }), l: any[] = r.messages ?? [], k = l.filter((m) => m.action?._ === "messageActionPhoneCall"); return `${l.length} found, ${k.length} calls, ${k.filter((m) => !m.out).length} in`; } catch (e) { return String((e as any).text ?? e).slice(0, 60); } }, f = { _: "inputMessagesFilterPhoneCalls" };
+    const me = a.to ? { _: "inputPeerUser", userId: a.to.id, accessHash: Long.fromString(a.to.key) } : null; return `everywhere: ${await ask({ _: "inputPeerEmpty" }, f)}; with the owner: ${me ? await ask(me, f) : "not found yet"}`; }, 25000); return v;
+}
 /** Signs this account out everywhere Fella used it. */
 export const leave = (a: Account, w: Where) => using(a, w, (c) => c.call({ _: "auth.logOut" }), 15000).catch(() => {});
 /** Checks that Telegram can be reached from here at all. Needs no account. */
