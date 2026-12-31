@@ -6,6 +6,7 @@ import { all, local, one, run, scrub, settings, short, type Env, type Site } fro
 import { FAR_MONTH, farKey, farOpen, farSpent } from "./far";
 import { call, KEEP, type El, type Seen } from "./page";
 import { openAddress } from "./links";
+import type { Op, PagePart } from "./ideas";
 import { keep, password, unlock, usedLogin, type Login } from "./locked/vault"; import { browsed } from "./locked/purse";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -257,6 +258,13 @@ export class Web {
   /** What the owner's hand is about to touch: its label and nothing that is in it. */
   async felt(id: number, m: any): Promise<{ site: string; login: string; wide: boolean; what: { k: string; n: string; path: string; bad: boolean } | null } | null> {
     const t = this.tab(id); if (!t?.site || t.site.private || !this.cdp || t.stranger || !this.mine(t, t.url)) return null; const what = m.do === "tap" ? await this.js(t, "under", Number(m.x), Number(m.y)) : m.do === "type" || m.do === "key" ? await this.js(t, "held") : null; return { site: t.site.id, login: t.login?.id ?? "", wide: t.wide, what: m.do === "back" ? { k: "back", n: "back", path: new URL(t.url).pathname, bad: false } : what };
+  }
+  /** Tries a change on a page in his own browser and photographs it. The page is thrown away, and nothing is sent anywhere. */
+  async half(site: Site, path: string, ops: Op[]): Promise<{ text: string; parts: PagePart[]; heavy: { kb: number }[]; was: string; now: string; did: boolean }> {
+    const t = await this.open(site, null, path, false, true); try {
+      await this.calm(t, 5000); const text = (await this.read(t)).text, parts = (await this.js(t, "parts")) ?? [], heavy = (await this.js(t, "heavy")) ?? [], first = await this.photo(t, 70), none = { text, parts, heavy, was: first, now: "", did: false }; if (!ops.length) return none; const y = await this.js(t, "mock", ops); if (typeof y !== "number") return none; const snap = async () => { await this.js(t, "to", y); await wait(250); return this.photo(t, 70); };
+      const now = await snap(); let was = first; if (y > 0) { await this.reload(t); await this.calm(t, 5000); was = await snap(); } return { text, parts, heavy, was, now, did: was !== now };
+    } finally { await this.close(t.id); }
   }
   /** Is every one of these on the page exactly once? Looking only. */
   async sees(site: Site, login: string, path: string, wide: boolean, want: { k: string; n: string }[]): Promise<boolean[]> {

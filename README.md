@@ -108,6 +108,12 @@ When you take control of a page on one of your sites, Fella notes which boxes an
 
 He never learns on sites with personal details, on sign-in and payment pages, or from boxes about people. If one of those turns up, the whole visit is forgotten. See, change or wipe it all under Settings, Things he's picked up.
 
+## Ideas to swipe
+
+At night plain code looks for a reason: a question people keep asking, a page they leave right away, a heavy photo, old news, a form nobody finishes. No reason, no idea. One AI call turns the best reasons into at most five small changes, and every word they add must already stand on the page. Each is tried in his own browser, photographed and thrown away.
+
+Swipe right and he makes it on a copy, tries it like a fix, and asks before it goes live. Swipe left and that topic stays away for 90 days. His taste is only counting, and you can see and wipe it. One in five comes from outside it.
+
 ## Working on it
 
 ```sh

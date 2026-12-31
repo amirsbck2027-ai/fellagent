@@ -6,6 +6,7 @@ import { ago, Btn, Count, Fav, go, IB, link, money, Page, Section, secs, Shot, S
 import { pushState } from "./device";
 import { Eyes, Fella } from "./fella";
 import { answer } from "./card";
+import { IdeaLine } from "./ideas";
 import { JobLine } from "./jobs";
 import { DropLine } from "./reach";
 import { EventRow, ICON, light, plain, SAY, type Light } from "./news";
@@ -39,7 +40,7 @@ export function Home() {
   };
   const day = d.now ? new Date(d.now).getHours() : 9;
   return <Page tab k="home" title={head} lead={sub} right={right} left={left}>
-    {need()}<DropLine l={d.drops} /><JobLine j={d.jobs} />
+    {need()}<DropLine l={d.drops} /><IdeaLine n={d.ideas} /><JobLine j={d.jobs} />
     {n > 0 && <div class="stats">{([[Eye, d.visits?.today ?? 0, "Visitors", "/visits"], [MessageCircle, d.today.message ?? 0, "Messages", "/inbox"], [UserPlus, d.today.signup ?? 0, "Sign-ups", "/activity"], [CreditCard, d.today.payment ?? 0, "Payments", "/activity"]] as const).map(([I, v, l, to]) => <a key={l} {...link(to)}><I size={20} strokeWidth={2} /><b><Count n={v} /></b><span>{l}</span></a>)}</div>}
     {n > 0 && <DayLine l={d.recent} now={d.now} />}
     {n > 0 && <Section title="Your sites" action={<button class="tx" onClick={() => go("/sites")}>See all</button>}><div class="shelf">{lights.map(([s, l]: any) => <SiteCard key={s.id} s={s} l={l} now={d.now} />)}<button class="sitec add" onClick={() => go("/site/new")}><span class="shotp"><Plus size={26} /></span><span class="nm">Add a site</span></button></div></Section>}

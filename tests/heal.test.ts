@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../worker/db", async (real) => { const m: any = await real(); return { ...m, prepare: async (env: any) => { await (env.made ??= m.build(env)); } }; });
-import { beginFix, named, pickFix, watchFixes } from "../worker/heal";
+import { beginFix, beginIdea, named, pickFix, watchFixes } from "../worker/heal";
 import { gh, makeCopy, makeFix, planFix, putLive } from "../worker/code";
 import { TAKES } from "../worker/kinds";
 import { jobTick, type Hands } from "../worker/jobs";
@@ -36,6 +36,11 @@ describe("picking", () => {
   it("only an error met twice, on a site whose code he has, three a day and one at a time", async () => { issue({ n: 1 }); issue({ kind: "slow" }); expect(await pickFix(w.env, now)).toBe(0); issue(); expect(await pickFix(w.env, now)).toBe(1); issue(); expect(await pickFix(w.env, now)).toBe(0); w.db.prepare("update fixes set state = 'no'").run(); expect(await pickFix(w.env, now)).toBe(2); w.db.prepare("update fixes set state = 'no'").run(); issue(); expect(await pickFix(w.env, now)).toBe(3); w.db.prepare("update fixes set state = 'no'").run(); issue(); expect(await pickFix(w.env, now)).toBe(0); });
   it("never on a site with personal details, and not when it's switched off", async () => { const i = issue(); await w.api(`site/${site.id}`, { private: true }); expect(await pickFix(w.env, now)).toBe(0); expect((await w.api(`issue/${i}/heal`, {})).error).toMatch(/personal details/); await w.api(`site/${site.id}`, { private: false }); await w.api("settings", { heals: false }); expect(await pickFix(w.env, now)).toBe(0); expect(seen).toEqual([]); });
   it("a site that became private in the middle is left at once", async () => { await beginFix(w.env, issue(), now); await w.api(`site/${site.id}`, { private: true }); await run(3); expect(fix().state).toBe("lost"); expect(seen).toEqual([]); expect([...hub.refs.keys()]).toEqual(["main"]); });
+});
+describe("an idea the owner kept", () => {
+  const start = () => beginIdea(w.env, { id: 7, site: site.id, title: "Say that you cater", path: "/menu", what: "Add a line." }, now);
+  it("is made on a copy, tried, asked about once, goes live and comes off again", async () => { live = () => ({}); ai = [{ files: ["src/menu.js"] }, GOOD]; await start(); await expect(start()).rejects.toThrow(/already/); await run(4); expect(fix()).toMatchObject({ state: "ready", issue_id: 0 }); expect(JSON.parse(fix().proof)).toMatchObject({ copy: 0, of: 3, saw: true, pages: 2 }); expect((await w.api("fix/1")).fix).toMatchObject({ issue: null, idea: { id: 7 } }); expect(w.row("select result from jobs").result).toMatch(/ready on a copy/); expect(hub.refs.get("main")).toBe("c0"); const sha = fix().sha; await w.api("fix/1/live", { sha }); expect(hub.refs.get("main")).toBe(sha); await watchFixes(w.env, now); expect(fix().state).toBe("live"); await w.api("fix/1/undo", { yes: true }); expect(fix().state).toBe("undone"); });
+  it("one that breaks the page is thrown away", async () => { live = () => ({}); copy = () => ({ blank: true }); ai = [{ files: ["src/menu.js"] }, GOOD, { files: ["src/menu.js"] }, GOOD]; await start(); await run(8); expect(fix().state).toBe("hard"); expect([...hub.refs.keys()]).toEqual(["main"]); });
 });
 describe("his own code", () => {
   it("is never picked, copied, changed or put live, however it's written", async () => {
