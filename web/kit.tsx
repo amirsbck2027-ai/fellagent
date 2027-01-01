@@ -73,7 +73,7 @@ export function Page({ title, lead, tone, children, tab, hero, right, left, foot
   useEffect(() => { if (!shown) return; const f = () => scr.current?.scrollTo({ top: 0, behavior: "smooth" }); addEventListener("totop", f); return () => removeEventListener("totop", f); }, [shown]);
   usePull(scr, !!tab);
   return <><header class={`hd ${hero ? "over" : ""}`} ref={hd}>{left ?? (tab ? <span class="gap44" /> : <IB icon={ChevronLeft} label="Back" onClick={back} />)}<b aria-hidden="true">{title}</b>{right ?? <span class="gap44" />}</header>
-    <main class={`scr ${k}`} ref={scr}>{hero ?? <div class={`crown ${tab ? "tab" : ""}`}><div class="tt"><h1>{title}</h1>{lead && <p class={tone}>{lead}</p>}</div>{!tab && feel && <span class="him0"><Fella size={92} feel={feel} live onTap={() => {}} /></span>}</div>}<i class="edge" ref={end} /><div class={`sheet0 ${tab ? "tab" : ""}`}>{children}</div></main>{foot && <div class="foot">{foot}</div>}</>;
+    <main class={`scr ${k}`} ref={scr}>{hero ?? <div class={`crown ${tab ? "tab" : ""}`}><div class="tt"><h1>{title}</h1>{lead && <p class={tone}>{lead}</p>}</div></div>}<i class="edge" ref={end} /><div class={`sheet0 ${tab ? "tab" : ""}`}>{children}</div></main>{foot && <div class="foot">{foot}</div>}</>;
 }
 /** Pull down on a main page and Fella stretches with it. Let go far enough and everything is checked again. */
 function usePull(scr: { current: HTMLDivElement | null }, on: boolean) {

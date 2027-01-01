@@ -1,7 +1,7 @@
 /** Clients, what they pay, the bills, and the shops that might be next. */
 import { useEffect, useState } from "preact/hooks";
 import { Camera, ArrowUpRight, BadgeCheck, Copy, FileText, Hammer, Mail, MessageCircle, Pencil, Phone, Plus, ReceiptText, Send, Share, Users, X } from "lucide-preact";
-import { Act, ago, api, Btn, copy, date, Empty, Facts, Fav, Field, go, host, IB, link, money, Page, Row, Section, Seg, Shot, sure, toast, Toggle, useLoad, Wait, since } from "./kit";
+import { Act, ago, api, Btn, copy, date, Empty, Facts, Fav, Field, go, host, IB, link, money, Page, refresh, Row, Section, Seg, Shot, sure, toast, Toggle, useLoad, Wait, since } from "./kit";
 import { Eyes, Fella } from "./fella";
 import { back, useSpot } from "./nav";
 const PER: Record<string, string> = { once: "one time", month: "a month", year: "a year" };
@@ -39,6 +39,7 @@ export function ClientPage({ id }: { id: string }) {
     {d.requests?.length > 0 && <Section title="Asked for"><div class="list">{d.requests.map((r: any) => <Row key={r.id} icon={Hammer} title={r.say} sub={r.state === "done" ? "Done" : r.state === "no" ? "Said no" : `${since(r.at)}`} tone={r.state === "done" ? "good" : ""} to={`/request/${r.id}`} />)}</div></Section>}
     <Section title="What they can open"><div class="list"><Row icon={FileText} title="Monthly report" sub="Uptime, visitors and what came in" right={<IB icon={Share} label="Send the report" onClick={() => share(`${name} report`, `${d.report}?m=${lastMonth}`)} />} /><Row icon={Hammer} title="Ask for a change" sub="They tap their page and say what they want" right={<IB icon={Share} label="Send the request page" onClick={() => share("ask for a change", d.report.replace("/r/", "/c/"))} />} /></div><button class="tx" onClick={async () => { if (await sure({ title: "Make new links?", body: "Links you've already sent stop working.", yes: "Make new links", danger: true })) { await api(`client/${id}/newlink`, {}); await load(); toast("New links ready"); } }}>Make new links</button></Section>
     {(c.person || c.notes) && <Section title="Notes"><Facts rows={[c.person && ["Contact", c.person]]} />{c.notes && <p class="pre mu">{c.notes}</p>}</Section>}
+    <button class="tx bad" style={{ marginTop: 18 }} onClick={async () => { if (await sure({ title: `Remove ${c.name}?`, body: "Their details and report link are deleted. Their websites stay.", yes: "Remove", danger: true })) { await api(`client/${id}/delete`, {}); await refresh("home"); go("/clients", true); toast("Removed"); } }}>Remove this client</button>
   </Page>;
 }
 export function Invoice({ id }: { id: string }) {
@@ -60,6 +61,6 @@ export function ClientEdit({ id }: { id: string }) {
     <Section title="Price"><div class="two"><Field label="Amount ($)" inputMode="decimal" {...on("price")} /><Field label="Paid" {...on("cycle")}><option value="month">Monthly</option><option value="year">Yearly</option><option value="once">One time</option></Field></div><Field label="Next renewal" type="date" hint="I'll remind you a week before and on the day." {...on("renews")} /></Section>
     {home.sites.length > 0 && <Section title="Websites">{home.sites.map((s: any) => <Row key={s.id} title={s.name} sub={host(s.url)} right={<Toggle on={v.sites.includes(s.id)} label={s.name} set={(x) => set({ ...v, sites: x ? [...v.sites, s.id] : v.sites.filter((y: string) => y !== s.id) })} />} />)}</Section>}
     <Field label="Notes" area {...on("notes")} />{bad && <p class="err" role="alert">{bad}</p>}
-    {id && <div style={{ marginTop: 32 }}><Btn kind="danger" onClick={async () => { if (await sure({ title: `Remove ${d.client.name}?`, body: "Their details and report link are deleted. Their websites stay.", yes: "Remove", danger: true })) { await api(`client/${id}/delete`, {}); go("/clients", true); toast("Removed"); } }}>Remove this client</Btn></div>}
+    {id && <div style={{ marginTop: 32 }}><Btn kind="danger" onClick={async () => { if (await sure({ title: `Remove ${d.client.name}?`, body: "Their details and report link are deleted. Their websites stay.", yes: "Remove", danger: true })) { await api(`client/${id}/delete`, {}); await refresh("home"); go("/clients", true); toast("Removed"); } }}>Remove this client</Btn></div>}
   </Page>;
 }

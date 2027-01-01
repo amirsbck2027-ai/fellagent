@@ -83,14 +83,44 @@ export async function remove(env: Env, m: Make, b: any) {
   await touch(env, m.id, { gone_at: Date.now() }); await run(env, "update shares set off = 1 where make_id = ?", m.id); await run(env, "delete from peeks where make_id = ?", m.id); await run(env, "delete from doors where make_id = ?", m.id); await run(env, "update sources set state = 'no' where make_id = ? and state in ('wait', 'reading')", m.id); return { ends: Date.now() + KEEP };
 }
 export async function restore(env: Env, m: Make) { if (!m.gone_at || m.gone_at < Date.now() - KEEP) throw new Error("It's too late for that one."); await touch(env, m.id, { gone_at: 0 }); return {}; }
+/** Wipes one website's files and database rows. Used both by the 30-day timer and by deleting a draft straight away. */
+async function wipeOne(env: Env, m: Make, burn: (ids: string[]) => Promise<void>) {
+  const ids = new Set<string>(), s = m.site_id;
+  for (const v of await all<{ files: string }>(env, "select files from versions where make_id = ?", m.id)) for (const r of Object.values(JSON.parse(v.files) as Refs)) if (r.id) ids.add(r.id);
+  for (const p of await all<{ id: string; state: string }>(env, "select id, state from make_pics where make_id = ?", m.id)) for (const x of p.state === "raw" ? [""] : ["-b", "-m", "-s"]) ids.add(p.id + x);
+  for (const x of await all<{ ref: string }>(env, "select ref from sources where make_id = ? and kind in ('photo', 'file')", m.id)) for (const i of x.ref.split(",")) ids.add(i);
+  if (s) { for (const x of await all<{ a: string; b: string }>(env, "select pic a, was b from looks where site_id = ?1 union select pic, full from sites where id = ?1 union select pic, photo from requests where site_id = ?1 union select pic, good from issues where site_id = ?1", s)) for (const p of [x.a, x.b]) if (p) for (const k of ["-p", "-l", "-s", "-f"]) ids.add(p.replace(/-[plsf]$/, k)); }
+  await burn([...ids].filter(Boolean));
+  await env.DB.batch([
+    ...["versions", "sources", "make_pics", "builds", "shares", "peeks", "said", "doors"].map((t) => env.DB.prepare(`delete from ${t} where make_id = ?`).bind(m.id)),
+    env.DB.prepare("update shops set make_id = '', v = 0 where make_id = ?").bind(m.id),
+    env.DB.prepare("update apps set make_id = '' where make_id = ?").bind(m.id),
+    ...(s ? [
+      env.DB.prepare("delete from calls where issue_id in (select id from issues where site_id = ?)").bind(s),
+      ...["checks", "days", "events", "issues", "looks", "shots", "seen", "visits", "requests", "forms", "ways", "fixes", "ideas"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(s)),
+      dropLogins(env, s),
+      env.DB.prepare("update apps set site_id = '' where site_id = ?").bind(s),
+      env.DB.prepare("delete from meta where k like ?").bind(`golive:${s}:%`),
+      env.DB.prepare("delete from sites where id = ?").bind(s),
+    ] : []),
+    env.DB.prepare("delete from makes where id = ?").bind(m.id),
+  ]);
+}
+/** Deletes a draft or an already-binned site straight away, without waiting 30 days. */
+export async function purge(env: Env, m: Make, b: any, burn: (ids: string[]) => Promise<void>) {
+  if (b.yes !== true) throw new Error("That needs your yes.");
+  const u = upOf(m);
+  if (u.state === "going" && Date.now() - u.at < 4 * 60000) throw new Error("It's on its way up. Try again in a minute.");
+  if (u.claimed) try { await removeHost(env, m); } catch (e) { if (!/not exist|not found|can't find/i.test((e as Error).message)) throw new Error(`I couldn't remove it from its host, so nothing is deleted. ${(e as Error).message}`); }
+  await wipeOne(env, m, burn);
+  return {};
+}
 /** Thirty days later everything goes: the closed address, files, photos, facts, messages and links. */
 export async function wipe(env: Env, now: number, burn: (ids: string[]) => Promise<void>) {
   await burn((await all<{ id: string }>(env, "select id from files where by = 'copy' and at < ?", now - DAY)).map((x) => x.id));
   for (const m of await all<Make>(env, "select * from makes where gone_at > 0 and gone_at < ? order by gone_at limit 3", now - KEEP)) {
     try { await removeHost(env, m); } catch (e) { console.error("wipe", String(e)); if (m.gone_at > now - KEEP - 7 * DAY) continue; await send(env, { title: `Delete ${m.name} at ${m.host === "vercel" ? "Vercel" : "Cloudflare"}`, body: `I wiped my copy, but I can't reach ${upOf(m).script} there. It's closed.`, url: "/sites", tag: `wipe:${m.id}` }).catch(() => 0); }
-    const ids = new Set<string>(), s = m.site_id; for (const v of await all<{ files: string }>(env, "select files from versions where make_id = ?", m.id)) for (const r of Object.values(JSON.parse(v.files) as Refs)) if (r.id) ids.add(r.id); for (const p of await all<{ id: string; state: string }>(env, "select id, state from make_pics where make_id = ?", m.id)) for (const x of p.state === "raw" ? [""] : ["-b", "-m", "-s"]) ids.add(p.id + x); for (const x of await all<{ ref: string }>(env, "select ref from sources where make_id = ? and kind in ('photo', 'file')", m.id)) for (const i of x.ref.split(",")) ids.add(i);
-    if (s) { for (const x of await all<{ a: string; b: string }>(env, "select pic a, was b from looks where site_id = ?1 union select pic, full from sites where id = ?1 union select pic, photo from requests where site_id = ?1 union select pic, good from issues where site_id = ?1", s)) for (const p of [x.a, x.b]) if (p) for (const k of ["-p", "-l", "-s", "-f"]) ids.add(p.replace(/-[plsf]$/, k)); }
-    await burn([...ids].filter(Boolean)); await env.DB.batch([...["versions", "sources", "make_pics", "builds", "shares", "peeks", "said", "doors"].map((t) => env.DB.prepare(`delete from ${t} where make_id = ?`).bind(m.id)), ...(s ? ["checks", "days", "events", "issues", "looks", "shots", "seen", "visits", "requests", "forms", "ways", "fixes", "ideas"].map((t) => env.DB.prepare(`delete from ${t} where site_id = ?`).bind(s)).concat(dropLogins(env, s), env.DB.prepare("delete from meta where k like ?").bind(`golive:${s}:%`), env.DB.prepare("delete from sites where id = ?").bind(s)) : []), env.DB.prepare("delete from makes where id = ?").bind(m.id)]);
+    await wipeOne(env, m, burn);
   }
 }
 

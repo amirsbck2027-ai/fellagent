@@ -1,7 +1,7 @@
 /** What he's on, what each job found, and which brain does what. */
 import { useState } from "preact/hooks";
 import { Check, CircleCheck, CircleStop, Clock, Gauge, Hammer, Info, Link2, List, Moon, Play, Plus, SlidersHorizontal, SpellCheck2, Store, Undo2, Users, X, type LucideIcon } from "lucide-preact";
-import { api, Btn, Empty, go, host, IB, Page, Row, Section, Seg, Sheet, since, toast, Toggle, useLoad, Wait, when } from "./kit";
+import { api, back, Btn, Empty, go, host, IB, Page, refresh, Row, Section, Seg, Sheet, since, sure, toast, Toggle, useLoad, Wait, when } from "./kit";
 import { Eyes } from "./fella";
 import { Clash, Found, Night, Plan, Team } from "./night";
 const usd = (m: number) => `$${(m / 1e6).toFixed(m && m < 10000 ? 3 : 2)}`, ICONS: Record<string, LucideIcon> = { shops: Store, links: Link2, spelling: SpellCheck2 }, iconOf = (k: string) => ICONS[k] ?? Hammer;
@@ -32,7 +32,8 @@ function OneJob({ id }: { id: string }) {
     {j.state === "waiting" ? <p class="xlead">{later(j, d.now)}.{j.from > d.now && !j.why ? " The AI costs half then." : ""}</p> : j.why ? <p class="xlead">{j.why} {j.result}</p> : j.result ? <p class="xlead">{j.result}</p> : null}
     {found.map((f: any, i: number) => <Row key={i} left={<span class="ic"><Eyes l="amber" size={34} /></span>} title={f.wrong ? <><s>{f.wrong}</s> {f.right}</> : f.words || host(f.url)} sub={f.wrong ? `${f.site}, ${path(f.url)}` : `${f.site}. ${f.why}`} to={`/ask?q=${encodeURIComponent(f.wrong ? `On ${f.site}, change "${f.wrong}" to "${f.right}" on ${path(f.url)}` : `On ${f.site}, the link "${f.words || f.url}" goes to ${f.url}, which is gone. What should it be?`)}`} />)}
     {j.parts.length > 0 && <Section title={found.length ? "Where I looked" : "One by one"}>{j.parts.map((p: any) => <Row key={p.id} title={p.who || p.does} sub={p.state === "failed" ? `Left out. ${p.notes}` : p.state === "stopped" ? "Not looked at" : p.notes || (p.state === "going" ? "Looking now" : "Waiting")} tone={p.state === "failed" ? "warn" : ""} right={MARK[p.state] ?? <i />} />)}</Section>}
-    {d.more && j.parts.length > 2 && <Row icon={Users} title="Who does what" sub={d.more.team ? "Up to three helpers" : "Just me, one thing after another"} to={`/job/${id}/team`} />}{j.spent > 0 && <p class="small" style={{ margin: "14px 2px 0" }}>This used {usd(j.spent)} of AI.</p>}</Page>;
+    {d.more && j.parts.length > 2 && <Row icon={Users} title="Who does what" sub={d.more.team ? "Up to three helpers" : "Just me, one thing after another"} to={`/job/${id}/team`} />}{j.spent > 0 && <p class="small" style={{ margin: "14px 2px 0" }}>This used {usd(j.spent)} of AI.</p>}
+    {!on && <button class="tx bad" style={{ marginTop: 18 }} onClick={async () => { if (await sure({ title: "Delete this job?", body: "Its results are removed from your list.", yes: "Delete", danger: true })) { await api(`jobs/${id}/delete`, {}); await Promise.all([refresh("jobs"), refresh("home")]); toast("Deleted"); back(); } }}>Delete this job</button>}</Page>;
 }
 const path = (u: string) => { try { const p = new URL(u).pathname; return p === "/" ? "the front page" : p; } catch { return u; } };
 

@@ -1,7 +1,7 @@
 /** The inbox, and what each entry opens into. */
 import { useState, useRef } from "preact/hooks";
 import { Activity, AlertTriangle, ArrowUp, ArrowUpRight, Check, CheckCheck, Copy, CreditCard, FileText, Gauge, Hammer, Mail, MailOpen, MessageCircle, Phone, Rocket, RotateCcw, Sparkle, Siren, StickyNote, UserPlus, Wand, Wifi, WifiOff } from "lucide-preact";
-import { Act, ago, api, back, Btn, Compare, copy, Empty, Facts, Fav, Field, go, host, IB, link, Page, Section, Seg, Shot, shotSrc, sure, toast, useLoad, Wait, when, type Ic, since } from "./kit";
+import { Act, ago, api, back, Btn, Compare, copy, Empty, Facts, Fav, Field, go, host, IB, link, Page, refresh, Section, Seg, Shot, shotSrc, sure, toast, useLoad, Wait, when, type Ic, since } from "./kit";
 import { Eyes, Fella, type Light } from "./fella";
 export type { Light };
 import { tellDay } from "./words";
@@ -37,7 +37,8 @@ export function MessagePage({ id }: { id: string }) {
       {text && <div class="bub mine new" key={text.length > 60 ? "d" : text}>{text}</div>}
       {!text && <div class="quick">{busy ? <span class="wr1"><Fella size={52} feel="work" />Writing a reply</span> : <><button class="ai" onClick={async () => { setBusy(true); try { set((await api(`event/${id}/draft`, {})).text); } catch (x) { toast((x as Error).message); } setBusy(false); }}><Fella size={34} feel="work" />Write it for me</button>{QUICK.map((q) => <button key={q} onClick={() => set(q)}>{q}</button>)}</>}</div>}
       <div class="acts">{wa && <Act icon={MessageCircle} label="WhatsApp" href={`https://wa.me/${wa}?text=${encodeURIComponent(text)}`} />}{wa && <Act icon={Phone} label="Call" href={`tel:${tel}`} />}{mail && <Act icon={Mail} label="Email" href={send} />}<Act icon={Copy} label="Copy" onClick={() => copy(e.contact)} /></div>
-    </>}</Page>;
+    </>}
+    <button class="tx bad" style={{ marginTop: 18 }} onClick={async () => { if (await sure({ title: "Delete this message?", body: "It's removed from your inbox.", yes: "Delete", danger: true })) { await api(`event/${id}/delete`, {}); await refresh("home"); dispatchEvent(new Event("fresh")); toast("Deleted"); back(); } }}>Delete this message</button></Page>;
 }
 /** A client asked for a change, from the link they were given. */
 /** A long picture of the site, moved so the place they tapped is in the middle. */
@@ -79,5 +80,6 @@ export function IssuePage({ id }: { id: string }) {
     {rest ? <p class="pre talkp">{rest}</p> : !i.explain && i.kind === "error" && !i.private ? <Btn kind="ghost" icon={Sparkle} onClick={async () => { await api(`issue/${id}/explain`, {}); await load(); }}>Explain it in plain words</Btn> : !i.explain && <p class="talkp">{i.detail && !i.private ? i.detail : `The details stay inside ${i.site}, because it holds personal information.`}</p>}
     {i.hours && <Section title={`${i.today} ${i.today === 1 ? "time" : "times"} today`}><div class="hrs">{i.hours.map((v: number, k: number) => <i key={k} style={{ height: `${v ? 14 + (v / top) * 86 : 4}%`, "--i": k }} class={v ? "" : "n"} />)}</div><div class="axis"><span>Midnight</span><span>Now</span></div></Section>}
     {(i.detail || i.place) && <details class="more"><summary>For whoever fixes it</summary><Facts rows={[["First", when(i.first_at)], ["Last", when(i.last_at)], i.place && ["Where", /^https:/.test(i.place) ? <a href={i.place} target="_blank" rel="noopener">{host(i.place)}{new URL(i.place).pathname}</a> : i.place]]} />{i.kind === "error" && i.detail && <pre class="code">{i.detail}</pre>}</details>}
+    <button class="tx bad" style={{ marginTop: 18 }} onClick={async () => { if (await sure({ title: "Delete this problem?", body: "Its history here is removed. If it happens again, I'll tell you.", yes: "Delete", danger: true })) { await api(`issue/${id}/delete`, {}); await refresh("home"); dispatchEvent(new Event("fresh")); toast("Deleted"); back(); } }}>Delete this problem</button>
   </Page>;
 }

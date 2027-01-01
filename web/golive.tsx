@@ -1,10 +1,10 @@
 /** Putting a website live: what is still missing, where it lives, one yes, and then each check as it really comes back. */
 import { useState } from "preact/hooks";
-import { Bug, Camera, Check, CircleCheck, Clock, Eye, FlaskConical, Globe, Hand, History, Image as ImageI, Inbox, KeyRound, Pencil, Plug, Power, RotateCw, Send, Server, ShieldCheck, ShieldX, TriangleAlert, Undo2 } from "lucide-preact";
-import { api, Btn, copy, Field, go, host as bare, Page, Sheet, Shot, since, sure, toast, useLoad, Wait } from "./kit";
+import { Bug, Camera, Check, CircleCheck, Clock, Eye, FlaskConical, Globe, Hand, History, Image as ImageI, Inbox, KeyRound, Pencil, Plug, Power, RotateCw, Send, Server, ShieldCheck, ShieldX, Trash2, TriangleAlert, Undo2 } from "lucide-preact";
+import { api, Btn, copy, Field, go, host as bare, IB, Page, Sheet, Shot, since, sure, toast, useLoad, Wait } from "./kit";
 import { Fella } from "./fella";
 import { Dev } from "./draft";
-import { Horizon, Line1, Note, Ok, Spin, Tick } from "./maker";
+import { deleteMake, Horizon, Line1, Note, Ok, Spin, Tick } from "./maker";
 
 type P = { v: any; load: () => Promise<void> };
 const none = <span />, open1 = (u: string) => window.open(u, "_blank", "noopener"), PLACE: Record<string, string> = { cloudflare: "Cloudflare, US$0 a month", vercel: "Vercel Pro, US$20 a month" };
@@ -17,7 +17,7 @@ export function GoLive({ v, load }: P) {
   const off = d.up.state === "off", again = d.live > 0, name = v.make.name || "this website", todo = [!d.approved, d.photos.left > 0, !d.address].filter(Boolean).length, stop = !d.safe.ok, ready = !todo && !stop && !!d.now;
   const happy = async () => { if (await sure({ title: "Are they happy with it?", body: `This counts for ${d.title ? `“${d.title}”` : "this version"} only. If you change something after this, I'll ask again.`, yes: "Yes, they are" })) await tried(async () => { await api(`make/${id}/approve`, { n: d.now, yes: true }); await more(); }); };
   const start = async (shut: (f?: () => void) => void) => { const ok = await tried(() => api(`make/${id}/golive`, { n: d.now, yes: true })); await all(); if (ok) shut(); else setAsk(false); };
-  return <Page title={off ? "It's taken down" : again ? "Put the new version live" : "Put it live"} lead={stop ? "Something has to be fixed first" : todo ? `${todo === 1 ? "One thing needs" : `${["", "", "Two", "Three"][todo]} things need`} you` : name} feel={d.up.state === "no" ? "worry" : off ? "sleep" : "point"} foot={off && d.live === d.now ? <Btn onClick={async () => { if (await sure({ title: "Put it back up?", body: `${bare(d.address)} opens for everyone again.`, yes: "Put it back" })) await tried(async () => { await api(`make/${id}/up`, { yes: true }); await all(); }); }}>Put it back up</Btn> : <Btn disabled={!ready} onClick={() => setAsk(true)}>{again ? "Put it live" : "Put it live"}</Btn>}>
+  return <Page title={off ? "It's taken down" : again ? "Put the new version live" : "Put it live"} lead={stop ? "Something has to be fixed first" : todo ? `${todo === 1 ? "One thing needs" : `${["", "", "Two", "Three"][todo]} things need`} you` : name} feel={d.up.state === "no" ? "worry" : off ? "sleep" : "point"} right={<IB icon={Trash2} label={`Delete ${name}`} onClick={() => void deleteMake(v.make)} />} foot={off && d.live === d.now ? <Btn onClick={async () => { if (await sure({ title: "Put it back up?", body: `${bare(d.address)} opens for everyone again.`, yes: "Put it back" })) await tried(async () => { await api(`make/${id}/up`, { yes: true }); await all(); }); }}>Put it back up</Btn> : <Btn disabled={!ready} onClick={() => setAsk(true)}>{again ? "Put it live" : "Put it live"}</Btn>}>
     {d.up.state === "no" && <Note icon={TriangleAlert} tone="am" title="The last try didn't work">{d.up.why}</Note>}
     <Line1 icon={CircleCheck} title="They're happy with it" sub={d.approved ? `You said so ${since(d.approved)}` : "This version, just as it is"} right={d.approved ? <Ok /> : <Pick on={happy}>Say so</Pick>} />
     <Line1 icon={ImageI} title={d.photos.left ? `${d.photos.left} of ${d.photos.n} photos without a yes` : "Their photos"} sub={d.photos.left ? "It can't go live until they say yes" : d.photos.n ? `All ${d.photos.n} have a yes` : "This one has none"} right={d.photos.left ? <Pick on={() => go(`/make/${id}/allow`)}>Ask</Pick> : <Ok />} />

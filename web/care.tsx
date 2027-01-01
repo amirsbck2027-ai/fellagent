@@ -5,7 +5,7 @@ import { Ban, Camera, ChartNoAxesColumn, Cookie, Download, Ellipsis, Frame, Gift
 import { api, Btn, copy, Field, go, host as bare, IB, Page, Sheet, Shot, shrink, Since, sure, toast, Toggle, useLoad, Wait } from "./kit";
 import { Eyes, Fella } from "./fella";
 import { Down } from "./golive";
-import { Line1, Note, Ok, pic, Tick, useWash } from "./maker";
+import { deleteMake, Line1, Note, Ok, pic, Tick, useWash } from "./maker";
 
 type P = { v: any; load: () => Promise<void> };
 type Item = { name: string; price: string; note: string; out?: boolean };
@@ -39,7 +39,7 @@ function Bin({ d, id, load, close }: { d: any; id: string; load: () => Promise<v
     <Line1 icon={Download} title="Keep a copy first" sub="Site, photos and messages in one file" right={<button class="sbtn g" onClick={() => saveCopy(id)}>Save</button>} /><Line1 icon={Undo2} title="You have 30 days to change your mind" sub="After that everything is gone, photos too" right={none} />{d.repo && <Line1 icon={KeyRound} title="Its GitHub repository stays" sub="Delete that one yourself, on GitHub" right={none} />}<Line1 icon={Gift} title="Or hand it to them" sub="It moves to their own account" onClick={() => shut(() => go(`/make/${id}/hand`))} />
     <div class="two" style={{ marginTop: 14 }}><Btn kind="danger" onClick={async () => { if (await tried(() => api(`make/${id}/remove`, { yes: true }), "It's closed")) { shut(); await load(); } }}>Delete</Btn><Btn kind="ghost" onClick={() => shut()}>Keep it</Btn></div></>}</Sheet>;
 }
-const Gone1 = ({ d, id, load }: { d: any; id: string; load: () => Promise<void> }) => <Page title="It's deleted" lead={d.name} feel="sleep" foot={<div class="two"><Btn icon={RotateCcw} onClick={() => tried(async () => { await api(`make/${id}/restore`, {}); await load(); }, "It's back, still taken down")}>Bring it back</Btn><Btn kind="ghost" icon={Download} onClick={() => saveCopy(id)}>Save a copy</Btn></div>}><p class="xlead">{days(d.ends) > 1 ? `You have ${days(d.ends)} days to change your mind.` : "Today is the last day to change your mind."} After that I wipe the site, its photos, its facts and its messages.</p>{d.repo && <Note icon={KeyRound} title="Its GitHub repository stays">I never delete those. Do it on GitHub if you want it gone: {d.repo}</Note>}</Page>;
+const Gone1 = ({ d, id, load }: { d: any; id: string; load: () => Promise<void> }) => <Page title="It's deleted" lead={d.name} feel="sleep" foot={<div class="two"><Btn icon={RotateCcw} onClick={() => tried(async () => { await api(`make/${id}/restore`, {}); await load(); }, "It's back, still taken down")}>Bring it back</Btn><Btn kind="ghost" icon={Download} onClick={() => saveCopy(id)}>Save a copy</Btn></div>}><p class="xlead">{days(d.ends) > 1 ? `You have ${days(d.ends)} days to change your mind.` : "Today is the last day to change your mind."} After that I wipe the site, its photos, its facts and its messages.</p>{d.repo && <Note icon={KeyRound} title="Its GitHub repository stays">I never delete those. Do it on GitHub if you want it gone: {d.repo}</Note>}<button class="tx bad" onClick={() => void deleteMake({ id, name: d.name, gone_at: d.gone })}>Delete for good now</button></Page>;
 
 /* The menu, for the owner and for the business */
 const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

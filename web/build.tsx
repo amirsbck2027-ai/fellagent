@@ -1,11 +1,11 @@
 /** Building with Claude Code: connecting it, saying yes to one build, and what came back. Only what has been saved is ever shown as done. */
 import { useState } from "preact/hooks";
-import { Check, Circle, Clock, ExternalLink, FolderGit2, Hand, History, KeyRound, ListChecks, Lock, PanelsTopLeft, ScanEye, ScanSearch, Terminal, Warehouse } from "lucide-preact";
+import { Check, Circle, Clock, ExternalLink, FolderGit2, Hand, History, KeyRound, ListChecks, Lock, PanelsTopLeft, ScanEye, ScanSearch, Terminal, Trash2, Warehouse } from "lucide-preact";
 import { api, Btn, copy, Field, go, Page, sure, toast } from "./kit";
 import { Fella } from "./fella";
 import { Compare, Dev } from "./draft";
 import { LiveRow } from "./golive";
-import { Horizon, Line1, Note, Ok, Spin } from "./maker";
+import { deleteMake, Horizon, Line1, Note, Ok, Spin } from "./maker";
 
 type P = { v: any; load: () => Promise<void> };
 const TASKS = "https://claude.ai/code/routines", open1 = (u: string) => window.open(u, "_blank", "noopener"), clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), none = <span />;
@@ -53,5 +53,5 @@ export function BuildPage(p: P) {
 export function Next({ v, load }: P) {
   const id = v.make.id, m = v.make, b = last(v), run = b && ["asked", "open", "quiet", "unsure"].includes(b.state);
   const repo = async () => { if (m.repo) { open1(`https://github.com/${m.repo}`); return; } if (!v.claude.key || !v.claude.workshop) { go(`/make/${id}/connect`); return; } const who = v.claude.workshop.split("/")[0]; if (!(await sure({ title: "Make a new repository?", body: `A private one for ${m.name || "this website"}, in ${who} on GitHub. It's free, and every version is saved there.`, yes: "Yes, make it" }))) return; try { await api(`make/${id}/repo`, { yes: true }); await load(); toast("It has its own home now"); } catch (e) { toast((e as Error).message); } };
-  return <Page title="What's next?" lead={m.name} feel="think"><Line1 icon={Terminal} title={run ? "Claude Code is building" : "Let Claude Code finish it"} sub={run ? "Tap to see how far it is" : joined(v) ? "Uses one build from your plan" : "Not connected yet"} onClick={() => go(`/make/${id}/build`)} /><Line1 icon={FolderGit2} title={m.repo ? "Its own repository" : "Give it its own repository"} sub={m.repo || (v.claude.key && v.claude.workshop ? "Private, in your GitHub" : "Not connected yet")} onClick={repo} right={m.repo ? <Ok /> : undefined} /><LiveRow v={v} /><Note icon={Lock} title="I ask before each one">A yes to one is never a yes to the next.</Note></Page>;
+  return <Page title="What's next?" lead={m.name} feel="think"><Line1 icon={Terminal} title={run ? "Claude Code is building" : "Let Claude Code finish it"} sub={run ? "Tap to see how far it is" : joined(v) ? "Uses one build from your plan" : "Not connected yet"} onClick={() => go(`/make/${id}/build`)} /><Line1 icon={FolderGit2} title={m.repo ? "Its own repository" : "Give it its own repository"} sub={m.repo || (v.claude.key && v.claude.workshop ? "Private, in your GitHub" : "Not connected yet")} onClick={repo} right={m.repo ? <Ok /> : undefined} /><LiveRow v={v} /><Line1 icon={Trash2} tone="rd" title={m.live ? "Delete it" : "Delete this draft"} sub={m.live ? "30 days to change your mind" : "Removes it straight away"} onClick={() => void deleteMake(m)} /><Note icon={Lock} title="I ask before each one">A yes to one is never a yes to the next.</Note></Page>;
 }

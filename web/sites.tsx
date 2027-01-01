@@ -1,6 +1,6 @@
 /** Every site as a picture, and everything about one of them. */
 import { useEffect, useState } from "preact/hooks";
-import { ArrowUpRight, BellOff, Check, Code2, Database, Eye, GitBranch, Globe, HeartPulse, KeyRound, PanelsTopLeft, Pencil, Plug, Plus, Rocket, RotateCcw, RotateCw, Server, SquareArrowOutUpRight } from "lucide-preact";
+import { ArrowUpRight, BellOff, Check, Code2, Database, Eye, GitBranch, Globe, HeartPulse, KeyRound, PanelsTopLeft, Pencil, Plug, Plus, Rocket, RotateCcw, RotateCw, Server, Shapes, SquareArrowOutUpRight, Trash2, X } from "lucide-preact";
 import { Act, ago, api, Btn, Compare, copy, Count, date, Empty, Facts, Fav, Field, go, host, IB, link, Page, Row, Section, secs, Seg, Shot, shotSrc, sure, Since, toast, Toggle, useLoad, Wait, when, since, back, Sheet, refresh } from "./kit";
 import { EventRow, light, SAY, plain } from "./news";
 import { Beat } from "./home";
@@ -8,7 +8,21 @@ import { Eyes, Fella } from "./fella";
 import { useSpot } from "./nav";
 import { useNow } from "./live";
 import { AppsRow } from "./apps";
-import { MadeRow, MakeBanner, MakeCells, useMaker } from "./maker";
+import { MadeRow, MakeBanner, MakeCells, useDraftCount, useMaker } from "./maker";
+
+async function removeSite(s: { id: string; name: string }, stay = false) {
+  if (!(await sure({ title: `Remove ${s.name}?`, body: "Its history, messages and problems are deleted here. The website itself isn't touched.", yes: "Remove it", danger: true }))) return false;
+  try {
+    await api(`site/${s.id}/delete`, {});
+    await refresh("home");
+    toast("Removed");
+    if (!stay) go("/sites", true);
+    return true;
+  } catch (e) {
+    toast((e as Error).message);
+    return false;
+  }
+}
 
 function Speed({ c }: { c: any[] }) {
   const [p, setP] = useState(-1);  const good = c.filter((x) => x.ok); if (good.length < 3) return null; const max = Math.max(1000, ...good.map((x) => x.ms)) * 1.08, a = c[0].at, z = c.at(-1).at, pt = (x: any) => `${(((x.at - a) / (z - a || 1)) * 100).toFixed(2)} ${(100 - (x.ms / max) * 100).toFixed(2)}`, path = `M${good.map(pt).join("L")}`, avg = good.reduce((n, x) => n + x.ms, 0) / good.length;
@@ -16,7 +30,13 @@ function Speed({ c }: { c: any[] }) {
 }
 /** All sites at once. On a laptop this is a wall you can leave open. */
 export function Sites() {
-  const { d, err } = useLoad("home"), { now } = useNow(), maker = useMaker(), off = d?.issues.length ?? 0; return <Page tab title="Sites" lead={d ? off ? `${off} to look at` : d.sites.length ? "All awake and well" : "" : ""} right={<IB icon={Plus} label="Add a site" onClick={() => go("/site/new")} />}>{maker && d && <MakeBanner first={!d.sites.length} />}{!d ? <Wait err={err} pics /> : !d.sites.length && !maker ? <Empty feel="read" title="No sites yet" body="Paste an address. I take its picture and start checking."><Btn icon={Plus} onClick={() => go("/site/new")}>Add a site</Btn></Empty> : <div class="grid"><MakeCells />{d.sites.map((s: any, i: number) => { const l = light(s, d.issues), here = now.tabs.some((t) => t.site === s.id) && now.busy; return <a key={s.id} class={`cell ${l}`} {...link(`/site/${s.id}`)}><Shot wide={innerWidth >= 900} id={s.pic} name={s.name} state={l === "red" ? "dead" : ""}><Eyes l={l} size={38} say={SAY[l]} />{here && <span class="here"><Fella size={54} feel="read" /></span>}{l !== "green" && <em class={l}>{l === "red" ? `Down ${ago(s.down_since)}` : SAY[l]}</em>}</Shot><span class="nm">{s.name}</span><Beat day={s.day} now={d.now} tone={l} /><small>{l === "red" ? s.last_error : `${secs(s.last_ms)}${s.seen ? `, ${s.seen} visitors` : ""}`}</small></a>; })}</div>}</Page>;
+  const { d, err } = useLoad("home"), { now } = useNow(), maker = useMaker(), drafts = useDraftCount(), [manage, setManage] = useState(false), [add, setAdd] = useState(false), off = d?.issues.length ?? 0, any = (d?.sites.length ?? 0) + drafts > 0;
+  useEffect(() => { if (!any && manage) setManage(false); }, [any, manage]);
+  return <Page tab title="Sites" lead={d ? manage ? "Tap × to delete" : off ? `${off} to look at` : d.sites.length ? "All awake and well" : "" : ""} right={<>{any && <IB icon={manage ? Check : Trash2} label={manage ? "Done" : "Delete sites"} onClick={() => setManage(!manage)} />}<IB icon={Plus} label="Add a site" onClick={() => (maker ? setAdd(true) : go("/site/new"))} /></>}>
+    {maker && d && !any && <MakeBanner first />}
+    {!d ? <Wait err={err} pics /> : !any && !maker ? <Empty feel="read" title="No sites yet" body="Paste an address. I take its picture and start checking."><Btn icon={Plus} onClick={() => go("/site/new")}>Add a site</Btn></Empty> : any ? <div class="grid"><MakeCells manage={manage} />{d.sites.map((s: any) => { const l = light(s, d.issues), here = now.tabs.some((t) => t.site === s.id) && now.busy; return <div key={s.id} class="cellw"><a class={`cell ${l}`} {...link(`/site/${s.id}`)}><Shot wide={innerWidth >= 900} id={s.pic} name={s.name} state={l === "red" ? "dead" : ""}><Eyes l={l} size={34} say={SAY[l]} />{here && <span class="here"><Fella size={48} feel="read" /></span>}{l !== "green" && <em class={l}>{l === "red" ? `Down ${ago(s.down_since)}` : SAY[l]}</em>}</Shot><span class="nm">{s.name}</span><Beat day={s.day} now={d.now} tone={l} /><small>{l === "red" ? s.last_error : `${secs(s.last_ms)}${s.seen ? `, ${s.seen} visitors` : ""}`}</small></a>{manage && <button class="celld" aria-label={`Remove ${s.name}`} onClick={() => void removeSite(s, true)}><X size={18} strokeWidth={2.5} /></button>}</div>; })}</div> : null}
+    {add && <Sheet close={() => setAdd(false)}>{(shut) => <><h2 class="h2">Add a site</h2><div class="list"><Row icon={Globe} title="Watch an existing site" sub="Paste an address to monitor uptime, errors and messages" onClick={() => shut(() => go("/site/new"))} /><Row icon={Shapes} title="Make a new website" sub="Paste links or photos and I'll draft it" onClick={() => shut(() => go("/make"))} /></div></>}</Sheet>}
+  </Page>;
 }
 /** Visitors by the hour, where they came from and what they opened. Counted without cookies, so no names. */
 export function Visits({ v }: { v: any }) {
@@ -45,7 +65,8 @@ export function SitePage({ id }: { id: string }) {
     : t === "seen" ? (d.visits ? <Visits v={d.visits} /> : (d.site.private ? <Empty title="Not counted here" body="This site holds personal details, so I don't put a visitor counter on it." /> : d.counts ? <Empty title="No visitors yet" body="The counter is on. The next person who opens the site shows up here." /> : <Empty title="Not counting yet" body="Connect the site and I'll count visitors, without cookies or names."><Btn kind="ghost" onClick={() => go(`/site/${id}/connect`)}>Connect it</Btn></Empty>))
     : t === "looks" ? (looks.length ? <>{moved && <a class="diffc" {...link(`/changed/${id}`)}><Compare a={moved.was} b={moved.pic} la="Before" lb="After" /><p><b>{moved.diff}</b><small>{date(moved.day)}</small></p></a>}<Section title="A picture after every update"><div class="film">{[...looks].reverse().map((x) => <figure key={x.id} class={x.diff ? "d" : ""}><Shot id={x.pic} name={s.name} /><figcaption>{date(x.day).replace(/ \d{4}$/, "")}{x.diff ? <i>Changed</i> : <Check size={15} />}</figcaption></figure>)}</div></Section></> : <Empty feel="read" title="First picture tonight" body="I'll take one after every update and tell you if something disappears." />)
     : <><div class="list"><MadeRow site={id} />{!s.private && <AppsRow site={id} />}<Row icon={KeyRound} title="Logins" sub={d.logins ? `${d.logins} saved` : "See it as an admin or a customer"} to={`/site/${id}/logins`} /><Row icon={Plug} title="Connection" sub={s.heard_at ? "Connected" : "Not connected yet"} tone={s.heard_at ? "good" : ""} to={`/site/${id}/connect`} />{can && <Row icon={PanelsTopLeft} title="Build it again" sub="The current version, once more" onClick={() => act("redeploy")} />}</div>
-      <Section title="Details"><Facts rows={[["Address", host(s.url)], s.deploy_at > 0 && ["Version", `${s.deploy_state === "READY" ? "Live since" : s.deploy_state === "ERROR" ? "Failed" : "Building since"} ${when(s.deploy_at)}`], s.cert_at > 0 && ["Certificate until", new Date(s.cert_at).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" })], s.domain_at > 0 && ["Address renews", new Date(s.domain_at).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" })]]} /></Section></>}</div>
+      <Section title="Details"><Facts rows={[["Address", host(s.url)], s.deploy_at > 0 && ["Version", `${s.deploy_state === "READY" ? "Live since" : s.deploy_state === "ERROR" ? "Failed" : "Building since"} ${when(s.deploy_at)}`], s.cert_at > 0 && ["Certificate until", new Date(s.cert_at).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" })], s.domain_at > 0 && ["Address renews", new Date(s.domain_at).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" })]]} /></Section>
+      <button class="tx bad" style={{ marginTop: 18 }} onClick={() => void removeSite(s)}>Remove this site</button></>}</div>
   </Page>;
 }
 /** Something moved after an update. Say it's fine, or go back. */
@@ -70,7 +91,7 @@ export function SiteEdit({ id }: { id: string }) {
     <Section title="Checks"><Field label="How often" {...on("every")}>{[[1, "Every minute"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [60, "Every hour"]].map(([a, b]) => <option key={a} value={a}>{b}</option>)}</Field><Field label="Call it slow after" {...on("slow_ms")}>{[1500, 3000, 5000, 8000].map((x) => <option key={x} value={x}>{x / 1000} seconds</option>)}</Field><Field label="Words the page must show" hint="Optional. Catches a page that opens but is empty." {...on("keyword")} /><Field label="Second address to check" inputMode="url" autocapitalize="off" hint="Optional. For a service the site needs, such as its database." {...on("extra_url")} /></Section>
     <details class="more"><summary>Links and accounts</summary><Field label="Where you manage it" inputMode="url" autocapitalize="off" hint="Optional. Opens from messages and problems." {...on("link")} /><Field label="Client" {...on("client_id")}><option value="">None</option>{home?.clients.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</Field><Field label="GitHub repository" autocapitalize="off" autocomplete="off" spellcheck={false} placeholder="name/project" hint="Lets me read the code and suggest changes to it." {...on("repo")} /><Field label="Vercel project ID" autocapitalize="off" hint="In Vercel: project, Settings, General. Lets me see failed versions." {...on("vercel_project")} /><Field label="Vercel team ID" autocapitalize="off" hint="In Vercel: team Settings, General." {...on("vercel_team")} /></details>
     {bad && <p class="err" role="alert">{bad}</p>}
-    <div style={{ marginTop: 36 }}><Btn kind="danger" onClick={async () => { if (await sure({ title: `Remove ${d.site.name}?`, body: "Its history, messages and problems are deleted here. The website itself isn't touched.", yes: "Remove it", danger: true })) { await api(`site/${id}/delete`, {}); go("/", true); toast("Removed"); } }}>Remove this site</Btn></div>
+    <div style={{ marginTop: 36 }}><Btn kind="danger" onClick={() => removeSite(d.site)}>Remove this site</Btn></div>
   </Page>;
 }
 /** Everything he can reach for this site, and the one thing to do where he can't. */

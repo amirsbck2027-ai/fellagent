@@ -1,7 +1,7 @@
 /** Work at night, and a job that's shared among helpers. */
 import { useRef, useState } from "preact/hooks";
 import { Check, Clock, Coins, Gauge, Hand, ImageOff, Info, List, ListChecks, Lock, MapPin, MessageCircle, Mic, Moon, PanelsTopLeft, Scale, Send, SlidersHorizontal, Store, Users } from "lucide-preact";
-import { api, back, Btn, copy, Empty, Field, go, IB, Page, Row, Section, Seg, Sheet, sure, toast, Toggle, useLoad, Wait, when } from "./kit";
+import { api, back, Btn, copy, Empty, Field, go, IB, Page, refresh, Row, Section, Seg, Sheet, sure, toast, Toggle, useLoad, Wait, when } from "./kit";
 import { Fella, type Feel } from "./fella";
 import { Horizon, Note, Spin, useEar } from "./maker";
 import { Dev } from "./draft";
@@ -56,7 +56,8 @@ export function Found({ j, m, load }: { j: any; m: any; load: () => unknown }) {
     {best.map((x: any, i: number) => one(x, i))}{!best.length && !j.why && <Empty title={done ? "They all have a website" : j.result} body={done ? "Try another area, or another kind of shop." : ""}><Btn onClick={() => go("/tonight")}>Try somewhere else</Btn></Empty>}
     {best.length > 0 && <Note icon={Info} title="“No website” means I found none">Ask before you say it to them.{maybe.length ? ` ${maybe.length} more ${maybe.length === 1 ? "is" : "are"} below.` : ""}</Note>}
     {m.clash.length > 0 && <Row icon={Scale} title={m.clash.length === 1 ? "Two sources disagreed" : `${m.clash.length} times, two sources disagreed`} sub={m.clash.some((x: any) => !x.sure) ? "I need you for one of them" : "I settled it. See how"} to={`/job/${j.id}/facts`} />}
-    {maybe.length > 0 && <Section title="Also without one, as far as I can tell">{maybe.map((x: any) => one(x))}</Section>}{has.length > 0 && (all ? <Section title="Have a website">{has.map((x: any) => <Row key={x.id} icon={Check} title={x.name} sub={x.why} />)}</Section> : <Row icon={List} title={`${has.length} ${has.length === 1 ? "has" : "have"} a website`} sub="Show them" onClick={() => setAll(true)} />)}<Osm /></Page>;
+    {maybe.length > 0 && <Section title="Also without one, as far as I can tell">{maybe.map((x: any) => one(x))}</Section>}{has.length > 0 && (all ? <Section title="Have a website">{has.map((x: any) => <Row key={x.id} icon={Check} title={x.name} sub={x.why} />)}</Section> : <Row icon={List} title={`${has.length} ${has.length === 1 ? "has" : "have"} a website`} sub="Show them" onClick={() => setAll(true)} />)}<Osm />
+    <button class="tx bad" style={{ marginTop: 14 }} onClick={async () => { if (await sure({ title: "Delete this job?", body: "Shops you haven't kept as leads are removed too.", yes: "Delete", danger: true })) { await api(`jobs/${j.id}/delete`, {}); await Promise.all([refresh("jobs"), refresh("home")]); toast("Deleted"); back(); } }}>Delete this job</button></Page>;
 }
 export function ShopPage({ id }: { id: string }) {
   const { d, err, load } = useLoad(`shop/${id}`), [facts, setF] = useState(false), [busy, setBusy] = useState(false); if (!d) return <Page title="Shop"><Wait err={err} /></Page>; const s = d.shop; if (s.state === "ask") return <SnapPage id={id} />; const on = s.facts.filter((x: any) => x.on || !s.facts.some((y: any) => y.k === x.k && y.on)), miss = s.missing.length, ASK: Record<string, string> = { does: "What exactly they do", famous_for: "What they're known for", where: "The address", hours: "When they're open", how_people_buy: "How people order", items: "What they sell, with prices" }, LAB: Record<string, string> = { name: "Name", where: "Address", hours: "Hours", does: "What they do", famous_for: "Known for", how_people_buy: "Ordering" }, line = s.make && !s.gone ? "I drew you a front page. Want to see it?" : "I build websites for shops around here. Can I show you one?";

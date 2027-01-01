@@ -3,7 +3,7 @@ import { askJson, Stop } from "./ai";
 import { agent, all, MIN, one, run, short, tell, token, type Env } from "./db";
 import { buildsOf, home, keepCode, links, planText, settle, setWorkshop, start } from "./build";
 import { change, draftView, goBack, keepIt, looks, peek, pick, restyle, share } from "./drafts";
-import { copy, remove, restore, setDoor, setList, swap } from "./care";
+import { copy, purge, remove, restore, setDoor, setList, swap } from "./care";
 import { again, approve, bringBack, goLive, setHost, takeDown } from "./live";
 import { cleanJpeg, openPage, address, picKind, readHtml, Shut, takeOrders, type Page } from "./links";
 
@@ -118,9 +118,9 @@ export async function view(env: Env, id: string) {
   return { ...(await draftView(env, id)), builds: await buildsOf(env, id), claude: await links(env), make: { ...m, facts: factsOf(m), parts: m.parts ? JSON.parse(m.parts) : [], plan: m.plan ? JSON.parse(m.plan) : null, allow: m.allow ? JSON.parse(m.allow) : null, look: m.look ? JSON.parse(m.look) : null }, sources: sources.map(({ facts, ref, ...s }) => ({ ...s, ref: s.kind === "link" ? ref : "", orders: s.orders ? JSON.parse(s.orders) : [] })), pics };
 }
 const wake = (env: Env, id: string) => (env.AGENT ? tell(env, "/maker", { do: "read", id }) : Promise.resolve());
-export async function makerPost(env: Env, id: string, sub: string, b: any): Promise<object> {
+export async function makerPost(env: Env, id: string, sub: string, b: any, burn?: (ids: string[]) => Promise<void>): Promise<object> {
   if (!id && "workshop" in b) return setWorkshop(env, b.workshop); if (!id) { if (!String(b.text ?? "").trim() && !b.files?.length) throw new Error("Paste a link, or tell me about them."); const n = token(9).toLowerCase().replace(/[^a-z0-9]/g, "x"), now = Date.now(); await run(env, "insert into makes (id, at, created_at) values (?, ?, ?)", n, now, now); if (!(await add(env, n, b))) { await run(env, "delete from makes where id = ?", n); throw new Error("I couldn't find a link or any words in that."); } await wake(env, n); return { id: n }; }
-  const m = await make(env, id); if (!m) throw new Error("That website is gone."); if (m.gone_at && !["restore", "copy"].includes(sub)) throw new Error("It's deleted. Bring it back first."); const f = factsOf(m);
+  const m = await make(env, id); if (!m) throw new Error("That website is gone."); if (m.gone_at && !["restore", "copy", "purge"].includes(sub)) throw new Error("It's deleted. Bring it back first."); const f = factsOf(m);
   switch (sub) {
     case "add": if (!(await add(env, id, b))) throw new Error("I have that already."); await wake(env, id); return {};
     case "again": await run(env, "update sources set state = 'wait' where make_id = ? and id = ? and state in ('no', 'wall')", id, +b.source); await wake(env, id); return {};
@@ -160,6 +160,7 @@ export async function makerPost(env: Env, id: string, sub: string, b: any): Prom
     case "door": return setDoor(env, m, b);
     case "copy": return copy(env, m);
     case "remove": return remove(env, m, b);
+    case "purge": return purge(env, m, b, burn ?? (async (ids) => { await drop(env, ids); for (let i = 0; i < ids.length; i += 90) { const p = ids.slice(i, i + 90); await run(env, `delete from files where id in (${p.map(() => "?").join(",")})`, ...p); } }));
     case "restore": return restore(env, m);
     case "heard": await run(env, "update said set state = 'done' where make_id = ? and id = ?", id, +b.said); return {};
     case "cap": await touch(env, id, { cap: Math.min(20e6, Math.max(m.cap, m.spent + Math.round(Math.min(5, Math.max(0.05, Number(b.more) || 0)) * 1e6))) }); return {};
